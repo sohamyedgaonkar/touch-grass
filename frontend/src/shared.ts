@@ -8,6 +8,12 @@ export const STATUS_MAX = 80;
 export const OPENING_MAX = 280;
 export const MESSAGE_MAX = 2000;
 
+export const REAL_NAME_MAX = 80;
+export const ABOUT_MAX = 60;
+/** Photos are square JPEGs, shrunk in the browser. */
+export const PHOTO_SIZE = 192;
+export const PHOTO_MAX_BYTES = 40_000;
+
 export const REPORT_REASONS = {
   threat: "Threats or violence",
   minor: "Involves someone under 18",
@@ -31,8 +37,40 @@ export type Me =
       changeableAt: string;
       /** ISO time at which a new username starts appearing in lists, if that is still ahead. */
       visibleFrom: string | null;
+      profile: Profile;
       devTools: boolean;
     };
+
+/** Your own real-name profile. */
+export type Profile =
+  | { state: "none" }
+  /** willBeFindable: they asked to be found by name once the name is verified. */
+  | { state: "pending" | "declined"; name: string; about: string; willBeFindable: boolean }
+  | ({ state: "verified"; searchable: boolean; showDistance: boolean } & RealPerson);
+
+/** Someone's real identity, sent only to people who searched for them or whom they told. */
+export interface RealPerson {
+  name: string;
+  about: string;
+  /** A data URL, so that no photo has an address that could be shared or compared. */
+  photo: string | null;
+}
+
+export type DistanceBand = "nearby" | "area" | "far";
+
+export interface SearchResult extends RealPerson {
+  id: string;
+  /** Null when they don't share it, aren't active, or too few people are around. It doesn't say which. */
+  distance: DistanceBand | null;
+  /** Set when you already wrote to them from search. */
+  chatId: string | null;
+}
+
+export interface SearchResults {
+  people: SearchResult[];
+  /** There were more matches than are shown. */
+  more: boolean;
+}
 
 export interface NearbyPerson {
   /** Identifies the username, not the person: a replaced username gets a new one. */
@@ -45,7 +83,8 @@ export interface NearbyPerson {
 
 export type Nearby =
   | { enough: true; total: number; withinKm: number; people: NearbyPerson[] }
-  | { enough: false };
+  /** How many other people there must be before the list is shown. Never how many there are. */
+  | { enough: false; needed: number };
 
 /**
  * sent: you wrote first and have had no answer. The server never says whether that is because the
@@ -56,9 +95,20 @@ export type ChatState = "sent" | "request" | "open";
 
 export interface Chat {
   id: string;
-  name: string;
-  /** The username this person knows you by, which may not be your current one. */
+  /** "search" chats started from a real-name search, so one side is named from the start. */
+  kind: "nearby" | "search";
+  /** Their username in this chat, or null if you found them by real name. */
+  username: string | null;
+  /** Who they are, once you're allowed to know. */
+  person: RealPerson | null;
+  /** The name this person knows you by here, which may not be your current username. */
   youAre: string;
+  /** They can see your real name in this chat. */
+  youAreKnown: boolean;
+  /** An open offer to swap names, by who made it. */
+  offer: "mine" | "theirs" | null;
+  /** You can still offer to swap. Each person gets one offer per chat. */
+  canOffer: boolean;
   state: ChatState;
   lastText: string;
   lastAt: string;
@@ -76,6 +126,15 @@ export type ServerEvent =
   | { type: "chats" }
   | { type: "message"; chatId: string; message: Message }
   | { type: "removed"; chatId: string };
+
+/** Ready-made accounts for trying the app out. They exist only where developer tools are on. */
+export const TEST_ACCOUNTS = [
+  { phone: "+447700900001", name: "Alice Moreau", about: "Has chats in every state" },
+  { phone: "+447700900002", name: "Ben Achebe", about: "Verified, and chatting with Alice" },
+  { phone: "+447700900003", name: "Chloe Tan", about: "Waiting for a name check" },
+] as const;
+/** Where they are: Hyde Park, London. */
+export const TEST_PLACE = [51.5073, -0.1657] as const;
 
 export interface ApiError {
   error: string;
