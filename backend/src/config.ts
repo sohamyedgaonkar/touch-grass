@@ -17,11 +17,26 @@ export const config = {
   webOrigin: process.env.WEB_ORIGIN ?? (production ? "" : "http://localhost:5190"),
   /** Fake users and shortcuts. Enabled for the live demo unless DEV_TOOLS=0. */
   devTools,
+  /**
+   * Signs people in with just a phone number, so testing doesn't need codes. Anyone who can reach
+   * the server can then sign in as anyone, so this stays off unless explicitly enabled.
+   */
+  skipLoginCode: (!production || devTools) && process.env.SKIP_LOGIN_CODE === "1",
 };
+
+/**
+ * Other people needed nearby before the list is shown. With only a few it's easy to work out who's
+ * who, so a lower number is for testing only.
+ */
+function crowdMinimum(): number {
+  const agreed = 20;
+  const testing = Number(process.env.CROWD_MINIMUM);
+  return (!production || devTools) && Number.isInteger(testing) && testing >= 1 ? testing : agreed;
+}
 
 /** Product rules from docs/spec.md. All of these are starting guesses to tune with real usage. */
 export const rules = {
-  crowdMinimum: 20,
+  crowdMinimum: crowdMinimum(),
   maxRings: 11,
   ringKm: 0.92,
   listMaximum: 200,
@@ -30,6 +45,12 @@ export const rules = {
   usernameChangeHours: 24,
   reappearMinutes: { min: 2, max: 10 },
   openingsPerDay: 20,
+  searchesPerDay: 30,
+  searchRequestsPerDay: 5,
+  searchResults: 10,
+  /** Distance is compared on a much coarser grid than the list: cells about 6 km across. */
+  distanceResolution: 6,
+  distanceRings: { nearby: 1, area: 4 },
   movesPerHour: 30,
   sessionDays: 30,
   codeMinutes: 10,
