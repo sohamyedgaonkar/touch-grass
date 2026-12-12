@@ -1,5 +1,5 @@
 import { buildApp } from "./app.ts";
-import { config } from "./config.ts";
+import { config, rules } from "./config.ts";
 import { connect, migrate } from "./db.ts";
 import { rememberCode } from "./dev.ts";
 
@@ -16,6 +16,8 @@ const app = await buildApp(sql, {
 const host = process.env.HOST ?? "0.0.0.0";
 await app.listen({ port: config.port, host });
 console.log(`Server ready on http://${host}:${config.port}${config.devTools ? " (developer tools on)" : ""}`);
+console.log(`The nearby list opens with ${rules.crowdMinimum} other people around.`);
+if (config.skipLoginCode) console.log("Login codes are off: any phone number signs straight in.");
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, async () => {
