@@ -3,7 +3,7 @@ import { config, rules } from "./config.js";
 import { UserError } from "./errors.js";
 import { withinLimit } from "./limits.js";
 import { randomName } from "./names.js";
-import { realPerson } from "./profiles.js";
+import { addProfileAlias, finishVerification, realPerson, requestVerification } from "./profiles.js";
 const CITY_ALIASES = {
     bangalore: "Bengaluru",
     bombay: "Mumbai",
@@ -38,12 +38,19 @@ export async function detectCity(ip, headers) {
         catch {
         }
     }
-    const cleanIp = ip.replace(/^::ffff:/, "");
-    if (!isPublicIp(cleanIp))
+    const forwarded = headers["x-forwarded-for"];
+    const cfIp = headers["cf-connecting-ip"];
+    const candidates = [
+        Array.isArray(cfIp) ? cfIp[0] : cfIp,
+        ...(Array.isArray(forwarded) ? forwarded : [forwarded]).flatMap((v) => (v ?? "").split(",")).map((s) => s.trim()),
+        ip,
+    ].filter((v) => Boolean(v));
+    const cleanIp = candidates.map((c) => c.replace(/^::ffff:/, "")).find(isPublicIp);
+    if (!cleanIp)
         return { city: null, source: "none" };
     for (const url of [
-        `https://freeipapi.com/api/json/${encodeURIComponent(cleanIp)}`,
         `https://ipwho.is/${encodeURIComponent(cleanIp)}`,
+        `https://freeipapi.com/api/json/${encodeURIComponent(cleanIp)}`,
     ]) {
         try {
             const res = await fetch(url, { signal: AbortSignal.timeout(2500) });
@@ -127,14 +134,17 @@ export async function getMe(sql, accountId) {
     const [row] = await sql `
     select a.adult_declared_at is not null as adult,
       coalesce(a.refused_until > current_date, false) as refused,
-      a.candidate_name, al.name, a.city,
+      al.name, a.city, pr_al.id as link_id,
       al.created_at + make_interval(hours => ${rules.usernameChangeHours}) as changeable_at,
       case when al.visible_from > now() then al.visible_from end as visible_from,
       case when p.status_expires_at > now() then p.status end as status,
-      pr.state as profile_state, pr.real_name, pr.about, pr.photo, pr.searchable, pr.show_distance, pr.search_when_verified
+      pr.state as profile_state, pr.real_name, coalesce(pr.about, '') as about, pr.photo,
+      coalesce(pr.searchable, false) as searchable, coalesce(pr.show_distance, false) as show_distance,
+      coalesce(pr.search_when_verified, false) as search_when_verified
     from identity.accounts a
     left join identity.profiles pr on pr.account_id = a.id
     left join identity.aliases al on al.account_id = a.id and al.kind = 'nearby' and al.retired_at is null
+    left join identity.aliases pr_al on pr_al.account_id = a.id and pr_al.kind = 'profile'
     left join nearby.presence p on p.alias_id = al.id
     where a.id = ${accountId}`;
     if (!row)
@@ -143,20 +153,20 @@ export async function getMe(sql, accountId) {
         return { stage: "refused", devTools };
     if (!row.adult)
         return { stage: "age", devTools };
-    if (!row.name)
-        return { stage: "username", candidate: row.candidate_name ?? (await shuffleName(sql, accountId)), devTools };
-    if (!row.city)
-        return { stage: "city", devTools };
-    const profile = !row.profile_state
-        ? { state: "none" }
-        : row.profile_state !== "verified"
-            ? { state: row.profile_state, name: row.real_name, about: row.about, willBeFindable: row.search_when_verified }
-            : { state: "verified", ...realPerson(row), searchable: row.searchable, showDistance: row.show_distance };
+    if (!row.real_name || !row.name || !row.link_id)
+        return { stage: "name", devTools };
+    const profile = {
+        state: "verified",
+        ...realPerson({ real_name: row.real_name, about: row.about, photo: row.photo }),
+        searchable: row.searchable,
+        showDistance: row.show_distance,
+    };
     return {
         stage: "ready",
         profile,
         username: row.name,
-        city: row.city,
+        city: row.city ?? "Nearby",
+        linkId: row.link_id,
         status: row.status,
         changeableAt: row.changeable_at.toISOString(),
         visibleFrom: row.visible_from?.toISOString() ?? null,
@@ -228,6 +238,38 @@ export async function currentAlias(db, accountId) {
         throw new UserError(403, "not_ready", "Finish signing up first.");
     return alias;
 }
+export async function completeOnboarding(sql, accountId, input) {
+    const [account] = await sql `
+    select adult_declared_at is not null as adult, city from identity.accounts where id = ${accountId}`;
+    if (!account?.adult)
+        throw new UserError(403, "not_ready", "Finish signing up first.");
+    const [existingAlias] = await sql `
+    select id from identity.aliases where account_id = ${accountId} and kind = 'nearby' and retired_at is null`;
+    if (!existingAlias) {
+        for (;;) {
+            const taken = await sql `
+        insert into identity.aliases (account_id, name, kind) values (${accountId}, ${randomName()}, 'nearby')
+        on conflict (name) do nothing returning 1`;
+            if (taken.length > 0)
+                break;
+        }
+    }
+    await requestVerification(sql, accountId, input.name, {
+        about: input.about ?? "",
+        searchable: input.searchable ?? true,
+    });
+    await finishVerification(sql, accountId, true);
+    await addProfileAlias(sql, accountId);
+    let city = account.city;
+    if (input.city) {
+        try {
+            city = normaliseCity(input.city);
+        }
+        catch {
+        }
+    }
+    await setCity(sql, accountId, city || "Nearby", true);
+}
 export async function setCity(sql, accountId, input, bypassLimit = false) {
     const alias = await currentAlias(sql, accountId);
     const city = normaliseCity(input);
@@ -246,9 +288,7 @@ export async function setCity(sql, accountId, input, bypassLimit = false) {
 }
 export async function currentCity(db, accountId) {
     const [row] = await db `select city from identity.accounts where id = ${accountId}`;
-    if (!row?.city)
-        throw new UserError(403, "no_city", "Set your city first.");
-    return row.city;
+    return row?.city ?? "Nearby";
 }
 export async function createOneOffAlias(db, accountId) {
     for (;;) {
