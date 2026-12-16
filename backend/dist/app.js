@@ -12,7 +12,7 @@ import { UserError } from "./errors.js";
 import { Hub } from "./hub.js";
 import { getNearby, setStatus } from "./nearby.js";
 import { finishVerification, requestVerification, setPhoto, updateProfile } from "./profiles.js";
-import { search } from "./search.js";
+import { byLink, matchContacts, search } from "./search.js";
 const SESSION = "tg_session";
 const text = (max) => z.string().trim().min(1).max(max);
 const byId = z.object({ id: z.uuid() });
@@ -138,20 +138,35 @@ export async function buildApp(sql, options) {
         await setStatus(sql, account, z.object({ text: z.string().max(STATUS_MAX) }).parse(req.body).text);
         return accounts.getMe(sql, account);
     });
+    app.post("/api/me/name", async (req) => {
+        const account = await who(req);
+        const body = z.object({
+            name: z.string().max(REAL_NAME_MAX),
+            about: z.string().max(ABOUT_MAX).default(""),
+            searchable: z.boolean().default(true),
+            city: z.string().max(CITY_MAX).nullable().optional(),
+        }).parse(req.body);
+        await accounts.completeOnboarding(sql, account, body);
+        return accounts.getMe(sql, account);
+    });
     app.post("/api/me/verify", async (req) => {
         const account = await who(req);
         await accounts.currentAlias(sql, account);
         const { name, ...extra } = z.object({
-            name: z.string().max(REAL_NAME_MAX), about: z.string().max(ABOUT_MAX).default(""), searchable: z.boolean().default(false),
+            name: z.string().max(REAL_NAME_MAX), about: z.string().max(ABOUT_MAX).default(""), searchable: z.boolean().default(true),
         }).parse(req.body);
         await requestVerification(sql, account, name, extra);
-        if (options.devTools ?? config.devTools)
-            await finishVerification(sql, account, true);
+        await finishVerification(sql, account, true);
         return accounts.getMe(sql, account);
     });
     app.put("/api/me/profile", async (req) => {
         const account = await who(req);
-        const body = z.object({ about: z.string().max(ABOUT_MAX), searchable: z.boolean(), showDistance: z.boolean() }).parse(req.body);
+        const body = z.object({
+            name: z.string().max(REAL_NAME_MAX).optional(),
+            about: z.string().max(ABOUT_MAX),
+            searchable: z.boolean(),
+            showDistance: z.boolean(),
+        }).parse(req.body);
         await updateProfile(sql, account, body);
         return accounts.getMe(sql, account);
     });
@@ -166,6 +181,15 @@ export async function buildApp(sql, options) {
         return chats.open(account, byId.parse(req.params).id, z.object({ text: text(OPENING_MAX) }).parse(req.body).text);
     });
     app.post("/api/search", async (req) => search(sql, await who(req), z.object({ name: z.string().max(REAL_NAME_MAX) }).parse(req.body).name));
+    app.post("/api/contacts/match", async (req) => {
+        const account = await who(req);
+        const { phones } = z.object({ phones: z.array(z.string().max(40)).max(100) }).parse(req.body);
+        return { people: await matchContacts(sql, account, phones) };
+    });
+    app.get("/api/to/:id", async (req) => {
+        const account = await who(req);
+        return byLink(sql, account, byId.parse(req.params).id);
+    });
     app.post("/api/people/:id/chat", async (req) => {
         const account = await who(req);
         return chats.openFromSearch(account, byId.parse(req.params).id, z.object({ text: text(OPENING_MAX) }).parse(req.body).text);
