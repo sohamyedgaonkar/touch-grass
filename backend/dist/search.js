@@ -1,0 +1,68 @@
+import { blockedWith, hiddenFrom } from "./blocks.js";
+import { rules } from "./config.js";
+import { UserError } from "./errors.js";
+import { withinLimit } from "./limits.js";
+import { findInCity } from "./nearby.js";
+import { realPerson, searchWords } from "./profiles.js";
+const visible = (db, accountId) => db `
+  from identity.profiles pr
+  join identity.aliases al on al.account_id = pr.account_id and al.kind = 'profile'
+  where pr.searchable and pr.state = 'verified' and pr.account_id <> ${accountId} and not ${hiddenFrom(db, accountId)}`;
+export async function search(sql, accountId, query) {
+    const words = searchWords(query);
+    if (words.join("").length < 3)
+        throw new UserError(422, "short_query", "Type at least three letters of their name.");
+    if (!(await withinLimit(sql, accountId, "search", rules.searchesPerDay, 24))) {
+        throw new UserError(429, "too_many_searches", "You've searched as much as you can today. Try again tomorrow.");
+    }
+    const found = await sql `
+    select al.id, pr.account_id, pr.real_name, pr.about, pr.photo, pr.show_distance, ${blockedWith(sql, accountId)} as blocked
+    ${visible(sql, accountId)} and pr.search_name like all(${words.map((w) => `% ${w}%`)})
+    order by pr.real_name, al.id limit ${rules.searchResults + 1}`;
+    const shown = found.slice(0, rules.searchResults);
+    const chats = await sql `
+    select mine.chat_id, theirs.alias_id from identity.aliases me
+    join chat.members mine on mine.alias_id = me.id and mine.is_sender and not mine.hidden
+    join chat.members theirs on theirs.chat_id = mine.chat_id and theirs.alias_id = any(${shown.map((p) => p.id)})
+    where me.account_id = ${accountId} and me.kind = 'search'`;
+    const chatWith = new Map(chats.map((c) => [c.alias_id, c.chat_id]));
+    const bands = await distances(sql, accountId, shown);
+    return {
+        people: shown.map((p) => ({ id: p.id, ...realPerson(p), distance: bands.get(p.id) ?? null, chatId: chatWith.get(p.id) ?? null })),
+        more: found.length > shown.length,
+    };
+}
+export async function requireFound(db, accountId, id) {
+    const [person] = await db `
+    select al.id, pr.account_id, pr.real_name, pr.about, pr.photo, pr.show_distance, ${blockedWith(db, accountId)} as blocked
+    ${visible(db, accountId)} and al.id = ${id}`;
+    if (!person)
+        throw new UserError(404, "gone", "They can't be found by name any more.");
+    return person;
+}
+async function activeCity(db, accountId) {
+    const [row] = await db `
+    select p.city from nearby.presence p join identity.aliases al on al.id = p.alias_id
+    where al.account_id = ${accountId} and al.retired_at is null
+      and p.last_active > now() - make_interval(mins => ${rules.activeMinutes})`;
+    return row?.city ?? null;
+}
+export function band(a, b) {
+    return a.trim().toLowerCase() === b.trim().toLowerCase() ? "nearby" : "far";
+}
+async function distances(sql, accountId, people) {
+    const bands = new Map();
+    const sharing = people.filter((p) => p.show_distance);
+    const mine = sharing.length > 0 ? await activeCity(sql, accountId) : null;
+    if (!mine || !(await findInCity(sql, accountId, mine)))
+        return bands;
+    for (const p of sharing) {
+        const theirs = await activeCity(sql, p.account_id);
+        if (!theirs || !(await findInCity(sql, p.account_id, theirs)))
+            continue;
+        const [blockedMe] = await sql `select 1 from identity.blocks where blocker_id = ${p.account_id} and blocked_id = ${accountId}`;
+        if (!blockedMe)
+            bands.set(p.id, band(mine, theirs));
+    }
+    return bands;
+}
