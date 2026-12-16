@@ -29,6 +29,9 @@ export const rememberCode = (code) => void (lastCode = code);
 export function registerDevTools(app, sql, chats, who, signIn) {
     if (!config.devTools)
         throw new Error("Developer tools are disabled");
+    app.get("/api/dev/code", async () => ({ code: lastCode }));
+    if (config.production)
+        return;
     const testPhones = TEST_ACCOUNTS.map((t) => hash("phone", t.phone));
     async function clear(include) {
         await sql.begin(async (tx) => {
@@ -69,7 +72,6 @@ export function registerDevTools(app, sql, chats, who, signIn) {
       from identity.aliases al where al.id = p.alias_id and al.account_id = any(${ids}) and p.status is not null`;
         return ids;
     }
-    const nearbyId = async (account) => (await currentAlias(sql, account)).id;
     async function profileId(account) {
         const [row] = await sql `select id from identity.aliases where account_id = ${account} and kind = 'profile'`;
         if (!row)
@@ -93,7 +95,7 @@ export function registerDevTools(app, sql, chats, who, signIn) {
         await requestVerification(sql, chloe, TEST_ACCOUNTS[2].name, { about: "Grows prize tomatoes", searchable: true });
         async function talk(from, to, minutesAgo, found, [first, ...rest]) {
             const { chatId } = found === "nearby"
-                ? await chats.open(from, await nearbyId(to), first)
+                ? await chats.open(from, await profileId(to), first)
                 : await chats.openFromSearch(from, await profileId(to), first);
             await chats.answer(to, chatId, "accept");
             for (const [i, line] of rest.entries())
@@ -105,7 +107,7 @@ export function registerDevTools(app, sql, chats, who, signIn) {
         const age = (chatId, minutesAgo) => sql `
       update chat.messages m set created_at = now() - make_interval(mins => ${minutesAgo} + (c.last_seq - m.seq) * 2)
       from chat.chats c where c.id = m.chat_id and c.id = ${chatId}`;
-        const request = await chats.open(samuel, await nearbyId(alice), "Hi! Do you know anywhere good for lunch?");
+        const request = await chats.open(samuel, await profileId(alice), "Hi! Do you know anywhere good for lunch?");
         await age(request.chatId, 4);
         const searched = await chats.openFromSearch(wen, await profileId(alice), "I think you painted my uncle's boat. Was it the red one?");
         await age(searched.chatId, 9);
@@ -115,12 +117,11 @@ export function registerDevTools(app, sql, chats, who, signIn) {
         const revealed = await talk(tom, alice, 50, "nearby", ["You were asking about good bread", "I was. Any tips?", "Come by the bakery, I'll tell you who I am"]);
         await chats.reveal(tom, revealed);
         await talk(alice, marta, 90, "search", ["Are you still teaching beginners?", "I am. Who's this?"]);
-        const waiting = await chats.open(alice, await nearbyId(marta), "Was that you playing the cello?");
+        const waiting = await chats.open(alice, await profileId(marta), "Was that you playing the cello?");
         await age(waiting.chatId, 140);
         const [withBen] = (await chats.list(ben)).filter((c) => c.state === "open");
         await chats.send(ben, withBen.id, "I've got jazz or the cricket");
     }
-    app.get("/api/dev/code", async () => ({ code: lastCode }));
     app.post("/api/dev/people", async (req, reply) => {
         await who(req);
         const { city, count } = z.object({ city: z.string().max(80), count: z.number().int().min(0).max(300) }).parse(req.body);
@@ -164,7 +165,7 @@ export function registerDevTools(app, sql, chats, who, signIn) {
         if (!fake)
             throw new UserError(409, "no_fakes", "Add some fake users first.");
         if (from === "nearby")
-            await chats.open(fake.id, me.id, pick(openings));
+            await chats.open(fake.id, await profileId(account), pick(openings));
         else
             await chats.openFromSearch(fake.id, await profileId(account), pick(openings));
         return reply.code(204).send();
