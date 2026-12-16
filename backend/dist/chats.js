@@ -101,14 +101,13 @@ export class Chats {
     }
     open(accountId, toAliasId, text) {
         return this.#open(accountId, text, async (tx) => {
-            const me = await currentAlias(tx, accountId);
             const them = await requireNearby(tx, accountId, toAliasId);
-            const pair = [me.id, them.id].sort().join(":");
+            const key = `search:${hash("pair", `${accountId}:${them.id}`).toString("base64url")}`;
             return {
                 kind: "nearby", toAccount: them.account_id, blocked: them.blocked,
-                keys: [pair, `${pair}:${me.id}`],
+                keys: [key, `${key}:b`],
                 limit: rules.openingsPerDay,
-                sender: async () => me, recipient: them,
+                sender: () => createOneOffAlias(tx, accountId), recipient: { id: them.id, name: null },
             };
         });
     }
@@ -118,7 +117,7 @@ export class Chats {
             const key = `search:${hash("pair", `${accountId}:${toId}`).toString("base64url")}`;
             return {
                 kind: "search", toAccount: them.account_id, blocked: them.blocked,
-                keys: [key, key],
+                keys: [key, `${key}:b`],
                 limit: rules.searchRequestsPerDay,
                 sender: () => createOneOffAlias(tx, accountId), recipient: { id: them.id, name: null },
             };
@@ -301,7 +300,7 @@ export class Chats {
     async reportFound(accountId, where, id, reason, note) {
         const me = await currentAlias(this.#sql, accountId);
         const evidence = where === "nearby"
-            ? await requireNearby(this.#sql, accountId, id).then((p) => [{ from: "reported", username: p.name, status: p.status }])
+            ? await requireNearby(this.#sql, accountId, id).then((p) => [{ from: "reported", profile: true, about: p.about }])
             : await requireFound(this.#sql, accountId, id).then((p) => [{ from: "reported", profile: true, about: p.about }]);
         await this.#sql `
       insert into chat.reports (reporter_alias_id, reported_alias_id, reason, note, evidence)
