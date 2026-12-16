@@ -1,0 +1,100 @@
+import { createHash } from "node:crypto";
+import { currentAlias, currentCity } from "./accounts.js";
+import { blockedWith, hiddenFrom } from "./blocks.js";
+import { rules } from "./config.js";
+import { UserError } from "./errors.js";
+import { screen } from "./screen.js";
+async function touchPresence(sql, aliasId, city) {
+    await sql `
+    insert into nearby.presence (alias_id, city, last_active) values (${aliasId}, ${city}, now())
+    on conflict (alias_id) do update set city = excluded.city, last_active = now()`;
+}
+async function listCandidates(db, accountId, city) {
+    return db `
+    select al.id, al.account_id, al.name,
+      coalesce(p.last_active, al.created_at) as last_active,
+      case when p.status_expires_at > now() then p.status end as status,
+      (select count(*)::int from chat.messages m
+        where m.alias_id = al.id and not m.withheld and m.created_at > now() - interval '7 days') as recent_messages,
+      (select max(m.created_at) from chat.messages m
+        where m.alias_id = al.id and not m.withheld) as last_message_at,
+      ${blockedWith(db, accountId)} as blocked
+    from identity.aliases al
+    join identity.accounts a on a.id = al.account_id
+    left join nearby.presence p on p.alias_id = al.id
+    where ${city ? db `lower(coalesce(p.city, a.city)) = lower(${city})` : db `coalesce(p.city, a.city) is not null`}
+      and al.kind = 'nearby'
+      and al.retired_at is null and al.visible_from <= now()
+      and al.account_id <> ${accountId}
+      and not ${hiddenFrom(db, accountId)}`;
+}
+export async function findInCity(db, accountId, city) {
+    const people = await listCandidates(db, accountId, city);
+    return people.length >= rules.crowdMinimum ? people : null;
+}
+async function findVisible(db, accountId, city) {
+    const local = await findInCity(db, accountId, city);
+    if (local)
+        return { scope: "city", people: local };
+    const anywhere = await listCandidates(db, accountId, null);
+    return anywhere.length > 0 ? { scope: "anywhere", people: anywhere } : null;
+}
+function activityScore(c) {
+    const replyBoost = c.recent_messages > 0 ? 12 * 3_600_000 + Math.min(c.recent_messages, 25) * 3_600_000 : 0;
+    const lastTouch = Math.max(c.last_active.getTime(), c.last_message_at?.getTime() ?? 0);
+    return lastTouch + replyBoost;
+}
+export async function getNearby(sql, accountId) {
+    const me = await currentAlias(sql, accountId);
+    const city = await currentCity(sql, accountId);
+    await touchPresence(sql, me.id, city);
+    const found = await findVisible(sql, accountId, city);
+    if (!found)
+        return { enough: false, needed: rules.crowdMinimum, city };
+    const order = (id) => createHash("sha256").update(me.id + id).digest("hex");
+    const byActive = [...found.people].sort((a, b) => activityScore(b) - activityScore(a));
+    const activeCount = Math.ceil(rules.listMaximum / 2);
+    const topActive = byActive.slice(0, activeCount);
+    const picked = new Set(topActive.map((p) => p.id));
+    const randomRest = found.people
+        .filter((p) => !picked.has(p.id))
+        .map((p) => ({ p, key: order(`${p.id}:${Math.floor(Date.now() / 600_000)}`) }))
+        .sort((a, b) => (a.key < b.key ? -1 : 1))
+        .slice(0, rules.listMaximum - topActive.length)
+        .map(({ p }) => p);
+    const shown = [...topActive, ...randomRest]
+        .map((p) => ({ p, key: order(p.id) }))
+        .sort((a, b) => Number(!a.p.status) - Number(!b.p.status) || (a.key < b.key ? -1 : 1))
+        .map(({ p }) => p);
+    const chats = await sql `
+    select mine.chat_id, theirs.alias_id
+    from chat.members mine join chat.members theirs on theirs.chat_id = mine.chat_id and theirs.alias_id <> mine.alias_id
+    where mine.alias_id = ${me.id} and not mine.hidden and theirs.alias_id = any(${shown.map((p) => p.id)})`;
+    const chatWith = new Map(chats.map((c) => [c.alias_id, c.chat_id]));
+    return {
+        enough: true,
+        total: found.people.length,
+        city,
+        scope: found.scope,
+        people: shown.map((p) => ({ id: p.id, name: p.name, status: p.status, chatId: chatWith.get(p.id) ?? null })),
+    };
+}
+export async function requireNearby(db, accountId, aliasId) {
+    const city = await currentCity(db, accountId);
+    const found = await findVisible(db, accountId, city);
+    const person = found?.people.find((p) => p.id === aliasId);
+    if (!person)
+        throw new UserError(404, "gone", "They're no longer nearby.");
+    return person;
+}
+export async function setStatus(sql, accountId, text) {
+    const me = await currentAlias(sql, accountId);
+    const city = await currentCity(sql, accountId);
+    const status = text.trim().replace(/\s+/g, " ") || null;
+    if (status)
+        screen(status);
+    await sql `
+    insert into nearby.presence (alias_id, city, status, status_expires_at, last_active)
+    values (${me.id}, ${city}, ${status}, now() + make_interval(hours => ${rules.statusHours}), now())
+    on conflict (alias_id) do update set status = excluded.status, status_expires_at = excluded.status_expires_at`;
+}
