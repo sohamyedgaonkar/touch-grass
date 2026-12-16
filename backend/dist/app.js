@@ -11,7 +11,7 @@ import { registerDevTools } from "./dev.js";
 import { UserError } from "./errors.js";
 import { Hub } from "./hub.js";
 import { getNearby, setStatus } from "./nearby.js";
-import { requestVerification, setPhoto, updateProfile } from "./profiles.js";
+import { finishVerification, requestVerification, setPhoto, updateProfile } from "./profiles.js";
 import { search } from "./search.js";
 const SESSION = "tg_session";
 const text = (max) => z.string().trim().min(1).max(max);
@@ -145,6 +145,8 @@ export async function buildApp(sql, options) {
             name: z.string().max(REAL_NAME_MAX), about: z.string().max(ABOUT_MAX).default(""), searchable: z.boolean().default(false),
         }).parse(req.body);
         await requestVerification(sql, account, name, extra);
+        if (options.devTools ?? config.devTools)
+            await finishVerification(sql, account, true);
         return accounts.getMe(sql, account);
     });
     app.put("/api/me/profile", async (req) => {
