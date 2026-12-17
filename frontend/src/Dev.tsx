@@ -8,6 +8,7 @@ export function Dev() {
   const [code, setCode] = useState<string | null>(null);
   const { busy, error, run } = useAction();
   if (!open) return <button className="dev-toggle" onClick={() => setOpen(true)}>Dev tools</button>;
+
   return (
     <aside className="dev" aria-label="Developer tools">
       <header><strong>Dev tools</strong><button onClick={() => setOpen(false)}>Close</button></header>
