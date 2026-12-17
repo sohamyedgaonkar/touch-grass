@@ -16,7 +16,7 @@ const abuse = [
     /\b(whore|slut|cunt)\b/i,
 ];
 export function screen(text) {
-    const plain = text.normalize("NFKC").replace(/[​-‏⁠﻿]/g, "");
+    const plain = text.normalize("NFKC").replace(/[\u200b-\u200f\u2060\ufeff]/g, "");
     if (contact.some((p) => p.test(plain))) {
         throw new UserError(422, "contact_details", "Leave out links, handles and phone numbers. You can share those once you're chatting.");
     }
