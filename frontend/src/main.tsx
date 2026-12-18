@@ -2,6 +2,7 @@ import { Component, StrictMode, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App.tsx";
 import "./styles.css";
+import "./styles-extra.css";
 if (localStorage.getItem("tg-theme") === "light") document.documentElement.dataset.theme = "light";
 const savedLanguage = localStorage.getItem("tg-language");
 if (savedLanguage) document.documentElement.lang = savedLanguage;
