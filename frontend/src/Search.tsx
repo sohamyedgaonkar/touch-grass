@@ -39,12 +39,11 @@ export function Search({ linkId, goToChat }: { linkId: string; goToChat: (id: st
   const [chosen, setChosen] = useState<SearchResult | null>(null);
   const [inviteTarget, setInviteTarget] = useState<UnmatchedContact | null>(null);
   const [inviteText, setInviteText] = useState("");
-  const [invited, setInvited] = useState<{ target: UnmatchedContact; token: string; senderName: string } | null>(null);
+  const [invited, setInvited] = useState<{ target: UnmatchedContact; token: string; senderName: string; nudged: boolean; queued?: boolean } | null>(null);
   const { busy, error, run } = useAction();
   const nav = typeof navigator !== "undefined" ? (navigator as NavigatorWithContacts) : null;
   const supportsPicker = Boolean(nav?.contacts && typeof nav.contacts.select === "function");
   const shareUrl = `${location.origin}/#/to/${linkId}`;
-  const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
   const copyInvite = async () => {
     try {
       await navigator.clipboard.writeText(shareUrl);
@@ -123,7 +122,7 @@ export function Search({ linkId, goToChat }: { linkId: string; goToChat: (id: st
         goToChat(res.chatId);
         return;
       }
-      setInvited({ target: inviteTarget, token: res.token, senderName: res.senderName });
+      setInvited({ target: inviteTarget, token: res.token, senderName: res.senderName, nudged: res.nudged, queued: res.queued });
       setInviteTarget(null);
       setInviteText("");
     });
@@ -136,11 +135,7 @@ export function Search({ linkId, goToChat }: { linkId: string; goToChat: (id: st
       ...m, people: m.people.flatMap((p) => (p.id === id ? (change(p) ?? []) : p)),
     });
   };
-  const inviteUrl = invited ? `${location.origin}/#/i/${invited.token}` : "";
-  const inviteMessage = invited
-    ? `Someone wants to talk to you anonymously on Touch Grass (as ${invited.senderName}). Log in with your phone number to read their first message and reply: ${inviteUrl}`
-    : "";
-  const waDigits = invited ? invited.target.phone.replace(/[^0-9]/g, "") : "";
+  const appUrl = location.origin;
   return (
     <section className="pane search">
       <div className="pane-head">
@@ -168,8 +163,8 @@ export function Search({ linkId, goToChat }: { linkId: string; goToChat: (id: st
           <div className="note stack">
             <p>
               {contactMatches.source === "picker"
-                ? "None of those contacts are on Touch Grass yet. Pick one below to write your first message and send them a WhatsApp invite."
-                : "They aren't on Touch Grass yet. Write your first anonymous message below and invite them via WhatsApp or link."}
+                ? "None of those contacts are on Touch Grass yet. Pick one below to leave an anonymous first message waiting for when they join."
+                : "They aren't on Touch Grass yet. Write your first anonymous message below and it will wait for them until they join."}
             </p>
             {contactMatches.unmatched.length > 0 && (
               <div className="unmatched-list">
@@ -252,52 +247,32 @@ export function Search({ linkId, goToChat }: { linkId: string; goToChat: (id: st
               <textarea autoFocus rows={3} maxLength={OPENING_MAX} required placeholder="Hey, wanted to ask you something..." value={inviteText} onChange={(e) => setInviteText(e.target.value)} />
             </label>
             <Problem text={error} />
-            <button className="main" disabled={busy || !inviteText.trim()}>Save message &amp; get invite</button>
+            <button className="main" disabled={busy || !inviteText.trim()}>Save anonymous message</button>
           </form>
         </Dialog>
       )}
       {invited && (
-        <Dialog title="Message ready for them" onClose={() => setInvited(null)}>
-          <p>Your first message is waiting as <strong>{invited.senderName}</strong>. Send them this WhatsApp invite or link so they can sign in and start chatting with you:</p>
-          <code className="share-url">{inviteUrl}</code>
+        <Dialog title={invited.nudged ? "Anonymous nudge sent" : invited.queued ? "Queued for anonymous nudge" : "Message waiting for them"} onClose={() => setInvited(null)}>
+          <p>{invited.nudged
+            ? <>Saved as <strong>{invited.senderName}</strong>, and Touch Grass sent them an anonymous WhatsApp ping without sharing your phone number.</>
+            : invited.queued
+              ? <>Saved as <strong>{invited.senderName}</strong>. Your message is queued for admin nudge approval, and will also appear automatically in their Chats if they join with {invited.target.phone} first.</>
+              : <>Saved as <strong>{invited.senderName}</strong>. Nothing was sent from your phone number. As soon as they join Touch Grass with {invited.target.phone}, your message will show up in their Chats.</>
+          }</p>
           <div className="invite-actions">
-            {waDigits && (
-              <a
-                className="main"
-                href={`https://wa.me/${waDigits}?text=${encodeURIComponent(inviteMessage)}`}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Send on WhatsApp
-              </a>
-            )}
-            <a
-              className="second"
-              href={`sms:${invited.target.phone}?body=${encodeURIComponent(inviteMessage)}`}
-            >
-              Send SMS
-            </a>
             <button
               type="button"
               className="second"
-              onClick={() => void navigator.clipboard.writeText(inviteMessage).then(
-                () => toast("Invite message copied"),
-                () => toast("Copy failed. Select the link above."),
+              onClick={() => void navigator.clipboard.writeText(`Try Touch Grass for anonymous chats: ${appUrl}`).then(
+                () => toast("App link copied"),
+                () => toast("Copy failed. Share touch-grass.deployinn.com directly."),
               )}
             >
-              Copy invite message
+              Copy general app link
             </button>
-            {canShare && (
-              <button
-                type="button"
-                className="quiet"
-                onClick={() => void navigator.share({ title: "Someone messaged you on Touch Grass", text: inviteMessage, url: inviteUrl }).catch(() => {})}
-              >
-                Share another way
-              </button>
-            )}
+            <button type="button" className="main" onClick={() => setInvited(null)}>Done</button>
           </div>
-          <p className="hint">Privacy tip: sending directly from your own WhatsApp or SMS shows them your account. Share the link from a neutral place or let them discover it when they join to stay completely anonymous.</p>
+          <p className="hint">Your phone number is never shared or stored in plain text.</p>
         </Dialog>
       )}
     </section>
@@ -375,6 +350,20 @@ export function InviteClaimDialog({ token, goToChat, onClose }: { token: string;
         ? "You wrote this invite message. Your contact will see it once they sign up."
         : "This invite link isn't active or has already been opened.")}</p>
       <button className="main" onClick={onClose}>Got it</button>
+    </Dialog>
+  );
+}
+export function StopNudgesDialog({ token, onClose }: { token: string; onClose: () => void }) {
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    void api.stopInvites(token).then(() => setDone(true), () => setDone(true));
+  }, [token]);
+  return (
+    <Dialog title="WhatsApp nudges stopped" onClose={onClose}>
+      <p>{done
+        ? "You will not receive any more Touch Grass WhatsApp pings on this number."
+        : "Updating your preference…"}</p>
+      <button className="main" onClick={onClose}>Done</button>
     </Dialog>
   );
 }
