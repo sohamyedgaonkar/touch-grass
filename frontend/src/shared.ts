@@ -1,12 +1,8 @@
-// The contract between the web app and the server. Nothing here may carry an account ID, a phone
-// number, or anything else that links a username to a person.
 
 export const CITY_MAX = 80;
-
 export const STATUS_MAX = 80;
 export const OPENING_MAX = 280;
 export const MESSAGE_MAX = 2000;
-
 export const HANDLE_MIN = 3;
 export const HANDLE_MAX = 30;
 export const REAL_NAME_MAX = 80;
@@ -14,7 +10,6 @@ export const ABOUT_MAX = 60;
 /** Photos are square JPEGs, shrunk in the browser. */
 export const PHOTO_SIZE = 192;
 export const PHOTO_MAX_BYTES = 40_000;
-
 export const REPORT_REASONS = {
   threat: "Threats or violence",
   minor: "Involves someone under 18",
@@ -25,7 +20,6 @@ export const REPORT_REASONS = {
   other: "Something else",
 } as const;
 export type ReportReason = keyof typeof REPORT_REASONS;
-
 export type Me =
   | { stage: "age"; devTools: boolean }
   | { stage: "refused"; devTools: boolean }
@@ -43,14 +37,12 @@ export type Me =
       profile: Profile;
       devTools: boolean;
     };
-
 /** Your own real-name profile. */
 export type Profile =
   | { state: "none" }
   /** willBeFindable: they asked to be found by name once the name is verified. */
   | { state: "pending" | "declined"; name: string; about: string; willBeFindable: boolean }
   | ({ state: "verified"; handle: string | null; searchable: boolean; showDistance: boolean } & RealPerson);
-
 /** Someone's real identity, sent only to people who searched for them or whom they told. */
 export interface RealPerson {
   name: string;
@@ -58,9 +50,7 @@ export interface RealPerson {
   /** A data URL, so that no photo has an address that could be shared or compared. */
   photo: string | null;
 }
-
 export type DistanceBand = "nearby" | "area" | "far";
-
 export interface SearchResult extends RealPerson {
   id: string;
   /** Null when they don't share it, aren't active, or too few people are around. It doesn't say which. */
@@ -68,13 +58,11 @@ export interface SearchResult extends RealPerson {
   /** Set when you already wrote to them from search. */
   chatId: string | null;
 }
-
 export interface SearchResults {
   people: SearchResult[];
   /** There were more matches than are shown. */
   more: boolean;
 }
-
 export interface NearbyPerson {
   /** Identifies the person's profile alias; opening a chat keeps the initiator anonymous. */
   id: string;
@@ -85,19 +73,16 @@ export interface NearbyPerson {
   /** Set when you already have a chat with this person. */
   chatId: string | null;
 }
-
 export type Nearby =
   | { enough: true; total: number; city: string; scope: "city" | "anywhere"; people: NearbyPerson[] }
   /** How many other people there must be before the list is shown. Never how many there are. */
   | { enough: false; needed: number; city: string };
-
 /**
  * sent: you wrote first and have had no answer. The server never says whether that is because the
  *   request was ignored, blocked or not yet seen.
  * request: they wrote first and are waiting for you.
  */
 export type ChatState = "sent" | "request" | "open";
-
 export interface Chat {
   id: string;
   /** "search" chats started from a real-name search, so one side is named from the start. */
@@ -119,19 +104,16 @@ export interface Chat {
   lastAt: string;
   unread: number;
 }
-
 export interface Message {
   id: string;
   mine: boolean;
   text: string;
   at: string;
 }
-
 export type ServerEvent =
   | { type: "chats" }
   | { type: "message"; chatId: string; message: Message }
   | { type: "removed"; chatId: string };
-
 /** Ready-made accounts for trying the app out. They exist only where developer tools are on. */
 export const TEST_ACCOUNTS = [
   { phone: "+447700900001", name: "Alice Moreau", about: "Has chats in every state" },
@@ -140,7 +122,6 @@ export const TEST_ACCOUNTS = [
 ] as const;
 /** Where they are: London. */
 export const TEST_CITY = "London";
-
 export interface ApiError {
   error: string;
   message: string;
