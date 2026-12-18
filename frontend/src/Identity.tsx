@@ -1,12 +1,10 @@
 import { useId, useMemo, type ReactNode } from "react";
-
 /**
  * Identity is the interface: anonymous is cool, frosted and out of focus;
  * revealed is warm and sharp. An anonymous avatar is worked out from the
  * username alone, so both people see the same one and it says nothing
  * about who is behind it.
  */
-
 function seeded(text: string): () => number {
   let h = 2166136261;
   for (const c of text) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
@@ -15,10 +13,8 @@ function seeded(text: string): () => number {
     return ((h ^= h >>> 16) >>> 0) / 4294967296;
   };
 }
-
-/* Cool, desaturated slate tones only — warmth is reserved for reveal. */
+/* Cool, desaturated slate tones only; warmth is reserved for reveal. */
 const tones = ["#7d8ea3", "#64748b", "#8fa3b8", "#5b7186", "#93a5b5", "#6e8299"];
-
 export function AnonymousAvatar({ name, size = 44 }: { name: string; size?: number }) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
   const blobs = useMemo(() => {
@@ -59,9 +55,8 @@ export function AnonymousAvatar({ name, size = 44 }: { name: string; size?: numb
     </svg>
   );
 }
-
 /**
- * The mark — an aperture resolving left to right: the left half is frosted
+ * The mark: an aperture resolving left to right: the left half is frosted
  * (halftone dots in cool slate, so it still reads as texture at 16px where a
  * blur filter would vanish), the right half is clear, and one sharp amber
  * point sits in focus. Same geometry as public/icon.svg.
@@ -87,7 +82,6 @@ export function LogoMark({ size = 32 }: { size?: number }) {
     </svg>
   );
 }
-
 export function Wordmark({ size = 36 }: { size?: number }) {
   return (
     <span className="wordmark">
@@ -96,7 +90,6 @@ export function Wordmark({ size = 36 }: { size?: number }) {
     </span>
   );
 }
-
 const iconProps = {
   width: 21,
   height: 21,
@@ -108,7 +101,6 @@ const iconProps = {
   strokeLinejoin: "round",
   "aria-hidden": true,
 } as const;
-
 export const CompassIcon = () => (
   <svg {...iconProps}><circle cx="12" cy="12" r="9" /><path d="m15.5 8.5-2 5-5 2 2-5z" /></svg>
 );
@@ -127,7 +119,6 @@ export const EyeIcon = () => (
 export const EyeOffIcon = () => (
   <svg {...iconProps} width={17} height={17}><path d="M4 4l16 16" /><path d="M10.6 6.2A9.6 9.6 0 0 1 12 6c6 0 9.5 6 9.5 6a17 17 0 0 1-3.3 3.7M6.6 7.4A16.4 16.4 0 0 0 2.5 12S6 18 12 18c1.5 0 2.8-.3 4-.9" /><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" /></svg>
 );
-
 export const MoreIcon = () => (
   <svg {...iconProps}><circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none" /><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none" /><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none" /></svg>
 );
@@ -146,14 +137,12 @@ export const CloseIcon = () => (
 export const LinkIcon = () => (
   <svg {...iconProps} width={17} height={17}><path d="M10 14a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7" /><path d="M14 10a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7" /></svg>
 );
-
 export const MenuIcon = () => (
   <svg {...iconProps}><path d="M4 7h16M4 12h16M4 17h16" /></svg>
 );
 export const LogoutIcon = () => (
   <svg {...iconProps}><path d="M14 5H7a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h7" /><path d="m11 15 3-3-3-3" /><path d="M14 12H4" /></svg>
 );
-
 export const GearIcon = () => (
   <svg {...iconProps}><circle cx="12" cy="12" r="3.2" /><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1" /></svg>
 );
@@ -166,9 +155,8 @@ export const ChevronIcon = () => (
 export const InfoIcon = () => (
   <svg {...iconProps}><circle cx="12" cy="12" r="9" /><path d="M12 11v5" /><circle cx="12" cy="8" r="0.6" fill="currentColor" /></svg>
 );
-
 /**
- * Illustrated avatars for known people without a photo — ten flat designs,
+ * Illustrated avatars for known people without a photo: ten flat designs,
  * assigned deterministically from the name, so a person keeps the same one
  * everywhere and new users get one automatically. No initial letters.
  */
@@ -179,7 +167,6 @@ const illustratedPalettes: Array<[string, string, string]> = [
   ["#331c18", "#e5735f", "#fdeae6"], ["#2e2419", "#c99a63", "#f7ead9"],
   ["#1e3320", "#8fbf6f", "#edf7e4"], ["#2f1e2e", "#d98bb8", "#fbeef6"],
 ];
-
 function illustration(kind: number, main: string, cream: string) {
   const eye = "#17181c";
   switch (kind) {
@@ -245,7 +232,6 @@ function illustration(kind: number, main: string, cream: string) {
       <path d="M22 17q-5-7-10-8M26 17q5-7 10-8" stroke={cream} strokeWidth="1.8" fill="none" strokeLinecap="round" /></>);
   }
 }
-
 export function IllustratedAvatar({ name, size = 44 }: { name: string; size?: number }) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
   const kind = useMemo(() => {
@@ -264,13 +250,11 @@ export function IllustratedAvatar({ name, size = 44 }: { name: string; size?: nu
     </svg>
   );
 }
-
 export const PencilIcon = ({ size = 18 }: { size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" /><path d="m15 5 4 4" />
   </svg>
 );
-
 const menuIcon = (paths: ReactNode) => ({ size = 20 }: { size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths}</svg>
 );
@@ -280,3 +264,7 @@ export const TrashIcon = menuIcon(<><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"
 export const BellIcon = menuIcon(<><path d="M6 9a6 6 0 0 1 12 0c0 5 2 6 2 6H4s2-1 2-6" /><path d="M10 20a2.2 2.2 0 0 0 4 0" /></>);
 export const BellOffIcon = menuIcon(<><path d="M6 9a6 6 0 0 1 10.5-4M18 9c0 5 2 6 2 6H9" /><path d="M10 20a2.2 2.2 0 0 0 4 0" /><path d="m3 3 18 18" /></>);
 export const EraserIcon = menuIcon(<><path d="m7 21-4.3-4.3a2.4 2.4 0 0 1 0-3.4L12 4l8 8-6.3 6.3" /><path d="M7 21h13" /><path d="m9 11 6 6" /></>);
+export const GlobeIcon = menuIcon(<><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18" /></>);
+export const TypeIcon = menuIcon(<><path d="M5 6V4h14v2M12 4v16M9 20h6" /></>);
+export const SparklesIcon = menuIcon(<><path d="M12 3l1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7Z" /><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8Z" /></>);
+export const DatabaseIcon = menuIcon(<><ellipse cx="12" cy="5.5" rx="8" ry="3" /><path d="M4 5.5v13c0 1.7 3.6 3 8 3s8-1.3 8-3v-13" /><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" /></>);
