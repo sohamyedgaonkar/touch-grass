@@ -5,6 +5,7 @@ import { EyeOffIcon, Wordmark } from "./Identity.tsx";
 import { Landing } from "./Landing.tsx";
 import { detectCitySilently } from "./location.ts";
 import { Problem, useAction } from "./ui.tsx";
+
 const Page = ({ children }: { children: ReactNode }) => (
   <main className="signup-wrap">
     <div className="signup">
@@ -13,6 +14,7 @@ const Page = ({ children }: { children: ReactNode }) => (
     </div>
   </main>
 );
+
 export function SignIn({ onDone }: { onDone: () => void }) {
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
@@ -20,6 +22,7 @@ export function SignIn({ onDone }: { onDone: () => void }) {
   const [resent, setResent] = useState(false);
   const [inviteSender, setInviteSender] = useState<string | null>(null);
   const { busy, error, run } = useAction();
+
   useEffect(() => {
     const match = /^#\/i\/([^/]+)$/.exec(location.hash);
     if (!match?.[1]) return;
@@ -30,6 +33,8 @@ export function SignIn({ onDone }: { onDone: () => void }) {
     );
     return () => { active = false; };
   }, []);
+
+  // The card shows +91; a number typed with its own country code is used as-is.
   const fullPhone = phone.trim().startsWith("+") ? phone.trim() : `+91${phone.replace(/[^0-9]/g, "")}`;
   if (!sent) {
     const submit = (e: FormEvent) => {
@@ -48,7 +53,7 @@ export function SignIn({ onDone }: { onDone: () => void }) {
             <strong>{inviteSender}</strong> left an anonymous first message for you. Sign in to read it and reply.
           </p>
         )}
-        <p className="hint">We'll text you a code. Your number is never shown to anyone.</p>
+        <p className="hint">We'll send a code on WhatsApp. Your number is never shown to anyone.</p>
         <form onSubmit={submit}>
           <label className="phone-field">
             <span aria-hidden="true">+91</span>
@@ -93,6 +98,7 @@ export function SignIn({ onDone }: { onDone: () => void }) {
     </Landing>
   );
 }
+
 export function Age({ onMe }: { onMe: (me: Me) => void }) {
   const [birthDate, setBirthDate] = useState("");
   const [agreed, setAgreed] = useState(false);
@@ -128,6 +134,7 @@ export function Age({ onMe }: { onMe: (me: Me) => void }) {
     </Page>
   );
 }
+
 export const Refused = ({ onLogOut }: { onLogOut: () => void }) => (
   <Page>
     <h1>You need to be 18</h1>
@@ -135,6 +142,7 @@ export const Refused = ({ onLogOut }: { onLogOut: () => void }) => (
     <button className="second" onClick={onLogOut}>Sign out</button>
   </Page>
 );
+
 function suggestHandle(name: string): string {
   return name
     .normalize("NFKD")
@@ -142,9 +150,11 @@ function suggestHandle(name: string): string {
     .toLowerCase()
     .slice(0, HANDLE_MAX);
 }
+
 function cleanHandleInput(value: string): string {
   return value.replace(/^@+/, "").replace(/[^a-zA-Z0-9._]/g, "").toLowerCase().slice(0, HANDLE_MAX);
 }
+
 export function NameSetup({ onMe }: { onMe: (me: Me) => void }) {
   const [name, setName] = useState("");
   const [username, setUsername] = useState("");
@@ -154,9 +164,12 @@ export function NameSetup({ onMe }: { onMe: (me: Me) => void }) {
   const [check, setCheck] = useState<{ forHandle: string; available: boolean; reason?: string } | null>(null);
   const cityRef = useRef<Promise<string | null> | null>(null);
   const { busy, error, run } = useAction();
+
+  // Detect the user's city silently in the background with no prompt or selector.
   useEffect(() => {
     cityRef.current = detectCitySilently();
   }, []);
+
   useEffect(() => {
     const clean = username.trim();
     if (clean.length < HANDLE_MIN) {
@@ -172,10 +185,12 @@ export function NameSetup({ onMe }: { onMe: (me: Me) => void }) {
     }, 220);
     return () => { active = false; clearTimeout(timer); };
   }, [username]);
+
   const onNameChange = (value: string) => {
     setName(value);
     if (!editedHandle) setUsername(suggestHandle(value));
   };
+
   const submit = (e: FormEvent) => {
     e.preventDefault();
     void run(async () => {
@@ -185,7 +200,9 @@ export function NameSetup({ onMe }: { onMe: (me: Me) => void }) {
       onMe(await api.completeName(name, username, about, searchable, city));
     });
   };
+
   const currentCheck = check?.forHandle === username ? check : null;
+
   return (
     <Page>
       <h1>Set up your profile</h1>
