@@ -5,7 +5,6 @@ import { Avatar, nameOf } from "./Face.tsx";
 import { BackIcon, BanIcon, BellIcon, BellOffIcon, EraserIcon, EyeIcon, EyeOffIcon, FlagIcon, LogoMark, MoreIcon, SendIcon, TrashIcon } from "./Identity.tsx";
 import { Reveal, type RevealStep } from "./Reveal.tsx";
 import { Dialog, Problem, Safety, useAction, useToast, when } from "./ui.tsx";
-
 /** Mute and cleared history are per-device preferences; the server has no such settings yet. */
 const mutedChats = (): string[] => {
   try { return JSON.parse(localStorage.getItem("tg-muted-chats") ?? "[]") as string[]; } catch { return []; }
@@ -16,7 +15,6 @@ const setMuted = (id: string, muted: boolean) => {
   localStorage.setItem("tg-muted-chats", JSON.stringify(next));
 };
 const clearedAt = (id: string) => localStorage.getItem(`tg-cleared-${id}`);
-
 function Row({ chat, current, request = false }: { chat: Chat; current: boolean; request?: boolean }) {
   return (
     <li>
@@ -34,7 +32,6 @@ function Row({ chat, current, request = false }: { chat: Chat; current: boolean;
     </li>
   );
 }
-
 export function ChatList({ chats, currentId }: { chats: Chat[] | null; currentId: string | null }) {
   const requests = chats?.filter((c) => c.state === "request" && c.kind === "nearby") ?? [];
   const searched = chats?.filter((c) => c.state === "request" && c.kind === "search") ?? [];
@@ -53,6 +50,16 @@ export function ChatList({ chats, currentId }: { chats: Chat[] | null; currentId
       </>}
       {requests.length + searched.length > 0 && rest.length > 0 && <h2>Your chats</h2>}
       {rest.length > 0 && <ul className="people">{rest.map((c) => <Row key={c.id} chat={c} current={c.id === currentId} />)}</ul>}
+      {chats && chats.length > 0 && (
+        <div className="turn-sender">
+          <strong>Your turn to start one</strong>
+          <p className="hint">Got someone in mind? Message a contact or anyone nearby anonymously without showing your name.</p>
+          <div className="row">
+            <a className="main small" href="#/search">Message a contact</a>
+            <a className="second small" href="#/nearby">See who's nearby</a>
+          </div>
+        </div>
+      )}
       {chats?.length === 0 && (
         <div className="empty designed">
           <LogoMark size={48} />
@@ -67,7 +74,6 @@ export function ChatList({ chats, currentId }: { chats: Chat[] | null; currentId
     </section>
   );
 }
-
 export function ChatView({ chat, me, reload, leave }: { chat: Chat; me: Extract<Me, { stage: "ready" }>; reload: () => void; leave: () => void }) {
   const toast = useToast();
   const [messages, setMessages] = useState<Message[] | null>(null);
@@ -82,7 +88,6 @@ export function ChatView({ chat, me, reload, leave }: { chat: Chat; me: Extract<
   const menuWrap = useRef<HTMLSpanElement>(null);
   const { id, state } = chat;
   const name = nameOf(chat);
-
   const load = useCallback(() => {
     api.messages(id).then((m) => { setMessages(m); setLoadError(null); }, (e) => setLoadError(explain(e)));
   }, [id]);
@@ -104,24 +109,19 @@ export function ChatView({ chat, me, reload, leave }: { chat: Chat; me: Extract<
   useEffect(() => subscribe((event) => {
     if (event.type === "connected" || event.type === "chats") load();
     if (event.type === "message" && event.chatId === id) {
-      // Messages we send arrive here too, and again as the reply to the request.
       setMessages((all) => (all?.some((m) => m.id === event.message.id) ? all : [...(all ?? []), event.message]));
     }
   }), [id, load]);
-
   const count = messages?.length ?? 0;
   useLayoutEffect(() => {
-    // Braces matter: newer browsers return a promise here, which React would take for a cleanup.
     void end.current?.scrollIntoView({ block: "end" });
   }, [count, state]);
-
   useEffect(() => {
     const read = () => { if (!document.hidden && chat.unread > 0) api.markRead(id).then(reload, () => {}); };
     read();
     document.addEventListener("visibilitychange", read);
     return () => document.removeEventListener("visibilitychange", read);
   }, [id, chat.unread, reload]);
-
   function send(e?: FormEvent) {
     e?.preventDefault();
     const body = text.trim();
@@ -133,8 +133,11 @@ export function ChatView({ chat, me, reload, leave }: { chat: Chat; me: Extract<
     });
   }
   function onKey(e: KeyboardEvent) {
-    // Enter sends with a real keyboard. On phones it adds a line, and isComposing covers IMEs.
-    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && matchMedia("(pointer: fine)").matches) {
+    const enterSends = localStorage.getItem("tg-enter-send") !== "off";
+    const sendKey = enterSends
+      ? e.key === "Enter" && !e.shiftKey && matchMedia("(pointer: fine)").matches
+      : e.key === "Enter" && (e.ctrlKey || e.metaKey);
+    if (sendKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       send();
     }
@@ -145,7 +148,6 @@ export function ChatView({ chat, me, reload, leave }: { chat: Chat; me: Extract<
     if (a === "ignore") leave();
   });
   const target = { kind: "chats", id, name } as const;
-
   return (
     <section className="conversation" aria-label={`Chat with ${name}`}>
       <header>
@@ -213,9 +215,10 @@ export function ChatView({ chat, me, reload, leave }: { chat: Chat; me: Extract<
         )
       )}
       {state === "open" && !chat.person && chat.username && chat.youAreKnown && (
-        <div className="identity-bar">
+        <div className="identity-bar receiver-nudge">
           <EyeOffIcon />
-          <p><strong>{chat.username}</strong> is still anonymous to you.</p>
+          <p><strong>{chat.username}</strong> wrote to you anonymously. Want to message someone first?</p>
+          <a className="second small" href="#/search">Message a friend</a>
         </div>
       )}
       <div className="messages" role="log">
@@ -253,6 +256,7 @@ export function ChatView({ chat, me, reload, leave }: { chat: Chat; me: Extract<
               <button className="second" disabled={busy} onClick={() => answer("ignore")}>Ignore</button>
               <button className="quiet danger-text" onClick={() => setDoing("block")}>Block</button>
             </div>
+            <p className="hint receiver-tip">Tip: You can also start one yourself. <a href="#/search">Message a contact anonymously</a>.</p>
           </div>
         )}
       </footer>
