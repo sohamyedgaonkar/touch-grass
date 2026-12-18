@@ -1,27 +1,47 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import type { AdminChatMessage, AdminChatSummary, AdminNudge, Me } from "./shared.ts";
+import {
+  DEFAULT_NUDGE_TEMPLATE,
+  DEFAULT_OTP_TEMPLATE,
+  NUDGE_TEMPLATE_MAX,
+  OTP_TEMPLATE_MAX,
+  type AdminChatMessage,
+  type AdminChatSummary,
+  type AdminNudge,
+  type AdminSettings,
+  type Me,
+} from "./shared.ts";
 import { api } from "./api.ts";
 import { Problem, useAction, useToast, when } from "./ui.tsx";
+
 export function Admin({ me, onMe }: { me: Extract<Me, { stage: "ready" }>; onMe: (me: Me) => void }) {
   const toast = useToast();
   const [section, setSection] = useState<"nudges" | "chats">("nudges");
+  const [settings, setSettings] = useState<AdminSettings | null>(null);
+  const [nudgeDraft, setNudgeDraft] = useState(DEFAULT_NUDGE_TEMPLATE);
+  const [otpDraft, setOtpDraft] = useState(DEFAULT_OTP_TEMPLATE);
   const [nudges, setNudges] = useState<AdminNudge[] | null>(null);
   const [chats, setChats] = useState<AdminChatSummary[] | null>(null);
   const [selectedChat, setSelectedChat] = useState<AdminChatSummary | null>(null);
   const [messages, setMessages] = useState<AdminChatMessage[] | null>(null);
   const [adminKey, setAdminKey] = useState("");
   const { busy, error, run } = useAction();
+
   const loadData = useCallback(() => {
     if (!me.isAdmin) return;
     void run(async () => {
-      const [nRes, cRes] = await Promise.all([api.admin.nudges(), api.admin.chats()]);
+      const [sRes, nRes, cRes] = await Promise.all([api.admin.settings(), api.admin.nudges(), api.admin.chats()]);
+      setSettings(sRes);
+      setNudgeDraft(sRes.nudgeTemplate);
+      setOtpDraft(sRes.otpTemplate);
       setNudges(nRes.nudges);
       setChats(cRes.chats);
     });
   }, [me.isAdmin, run]);
+
   useEffect(() => {
     if (me.isAdmin) loadData();
   }, [me.isAdmin, loadData]);
+
   const openChat = (c: AdminChatSummary) => {
     setSelectedChat(c);
     setMessages(null);
@@ -30,6 +50,7 @@ export function Admin({ me, onMe }: { me: Extract<Me, { stage: "ready" }>; onMe:
       setMessages(res.messages);
     });
   };
+
   const decide = (id: string, action: "accept" | "reject") => {
     void run(async () => {
       const res = await api.admin.decideNudge(id, action);
@@ -38,6 +59,35 @@ export function Admin({ me, onMe }: { me: Extract<Me, { stage: "ready" }>; onMe:
       setNudges(nRes.nudges);
     });
   };
+
+  const toggleAutoApprove = () => {
+    if (!settings) return;
+    const next = !settings.autoApproveNudges;
+    void run(async () => {
+      const saved = await api.admin.saveSettings({ autoApproveNudges: next });
+      setSettings(saved);
+      toast(saved.autoApproveNudges ? "Auto-approve is on" : "Auto-approve is off");
+    });
+  };
+
+  const saveNudgeTemplate = (value: string) => {
+    void run(async () => {
+      const saved = await api.admin.saveSettings({ nudgeTemplate: value });
+      setSettings(saved);
+      setNudgeDraft(saved.nudgeTemplate);
+      toast("Nudge message saved");
+    });
+  };
+
+  const saveOtpTemplate = (value: string) => {
+    void run(async () => {
+      const saved = await api.admin.saveSettings({ otpTemplate: value });
+      setSettings(saved);
+      setOtpDraft(saved.otpTemplate);
+      toast("OTP message saved");
+    });
+  };
+
   const unlock = (e: FormEvent) => {
     e.preventDefault();
     void run(async () => {
@@ -47,6 +97,7 @@ export function Admin({ me, onMe }: { me: Extract<Me, { stage: "ready" }>; onMe:
       toast("Admin access unlocked");
     });
   };
+
   if (!me.isAdmin) {
     return (
       <section className="pane admin">
@@ -66,8 +117,10 @@ export function Admin({ me, onMe }: { me: Extract<Me, { stage: "ready" }>; onMe:
       </section>
     );
   }
+
   const pending = nudges?.filter((n) => n.status === "pending" || n.status === "failed") ?? [];
   const decided = nudges?.filter((n) => n.status !== "pending" && n.status !== "failed") ?? [];
+
   return (
     <section className="pane admin">
       <div className="pane-head admin-head">
@@ -77,6 +130,7 @@ export function Admin({ me, onMe }: { me: Extract<Me, { stage: "ready" }>; onMe:
         </div>
         <button type="button" className="second small" disabled={busy} onClick={loadData}>Refresh</button>
       </div>
+
       <div className="admin-tabs" role="tablist">
         <button type="button" role="tab" aria-selected={section === "nudges"} className={section === "nudges" ? "main small" : "second small"} onClick={() => setSection("nudges")}>
           Nudges {pending.length > 0 ? `(${pending.length})` : ""}
@@ -85,9 +139,103 @@ export function Admin({ me, onMe }: { me: Extract<Me, { stage: "ready" }>; onMe:
           Ongoing chats {chats ? `(${chats.length})` : ""}
         </button>
       </div>
+
       <Problem text={error} />
+
       {section === "nudges" && (
         <div className="admin-list">
+          <div className="card admin-card">
+            <label className="settings-row theme-row admin-switch-row">
+              <div className="settings-row-text">
+                <span>Auto-approve nudges</span>
+                <small>Send WhatsApp nudges right away instead of waiting in the queue</small>
+              </div>
+              <input
+                type="checkbox"
+                role="switch"
+                aria-label="Auto-approve nudges"
+                className="theme-switch"
+                disabled={busy || !settings}
+                checked={settings?.autoApproveNudges ?? false}
+                onChange={toggleAutoApprove}
+              />
+            </label>
+          </div>
+
+          <div className="card admin-card">
+            <label className="field">
+              WhatsApp nudge message
+              <textarea
+                className="admin-textarea"
+                rows={4}
+                maxLength={NUDGE_TEMPLATE_MAX}
+                value={nudgeDraft}
+                onChange={(e) => setNudgeDraft(e.target.value)}
+              />
+            </label>
+            <p className="hint">
+              Include <code>{"{{link}}"}</code> for the invite link (optional: <code>{"{{sender}}"}</code>, <code>{"{{stop}}"}</code>).
+            </p>
+            {!nudgeDraft.includes("{{link}}") && (
+              <p className="problem">Add <code>{"{{link}}"}</code> so recipients can open the message.</p>
+            )}
+            <div className="row">
+              <button
+                type="button"
+                className="main small"
+                disabled={busy || !settings || !nudgeDraft.trim() || !nudgeDraft.includes("{{link}}") || nudgeDraft.trim() === settings.nudgeTemplate}
+                onClick={() => saveNudgeTemplate(nudgeDraft)}
+              >
+                Save nudge message
+              </button>
+              <button
+                type="button"
+                className="second small"
+                disabled={busy || nudgeDraft === DEFAULT_NUDGE_TEMPLATE}
+                onClick={() => { setNudgeDraft(DEFAULT_NUDGE_TEMPLATE); saveNudgeTemplate(DEFAULT_NUDGE_TEMPLATE); }}
+              >
+                Reset default
+              </button>
+            </div>
+          </div>
+
+          <div className="card admin-card">
+            <label className="field">
+              WhatsApp OTP login message
+              <textarea
+                className="admin-textarea"
+                rows={2}
+                maxLength={OTP_TEMPLATE_MAX}
+                value={otpDraft}
+                onChange={(e) => setOtpDraft(e.target.value)}
+              />
+            </label>
+            <p className="hint">
+              Include <code>{"{{code}}"}</code> for the 6-digit login code.
+            </p>
+            {!otpDraft.includes("{{code}}") && (
+              <p className="problem">Add <code>{"{{code}}"}</code> so the user gets their login code.</p>
+            )}
+            <div className="row">
+              <button
+                type="button"
+                className="main small"
+                disabled={busy || !settings || !otpDraft.trim() || !otpDraft.includes("{{code}}") || otpDraft.trim() === settings.otpTemplate}
+                onClick={() => saveOtpTemplate(otpDraft)}
+              >
+                Save OTP message
+              </button>
+              <button
+                type="button"
+                className="second small"
+                disabled={busy || otpDraft === DEFAULT_OTP_TEMPLATE}
+                onClick={() => { setOtpDraft(DEFAULT_OTP_TEMPLATE); saveOtpTemplate(DEFAULT_OTP_TEMPLATE); }}
+              >
+                Reset default
+              </button>
+            </div>
+          </div>
+
           <h2>Waiting for approval ({pending.length})</h2>
           {pending.length === 0 && <p className="hint admin-empty">No pending nudges right now.</p>}
           {pending.map((n) => (
@@ -106,6 +254,7 @@ export function Admin({ me, onMe }: { me: Extract<Me, { stage: "ready" }>; onMe:
               </div>
             </div>
           ))}
+
           {decided.length > 0 && (
             <>
               <h2>Recent decisions</h2>
@@ -123,6 +272,7 @@ export function Admin({ me, onMe }: { me: Extract<Me, { stage: "ready" }>; onMe:
           )}
         </div>
       )}
+
       {section === "chats" && (
         <div className="admin-list">
           {selectedChat && (
@@ -146,6 +296,7 @@ export function Admin({ me, onMe }: { me: Extract<Me, { stage: "ready" }>; onMe:
               </div>
             </div>
           )}
+
           <h2>All chats ({chats?.length ?? 0})</h2>
           {chats?.length === 0 && <p className="hint admin-empty">No chats yet.</p>}
           {chats?.map((c) => (
