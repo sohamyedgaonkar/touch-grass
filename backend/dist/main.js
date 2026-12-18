@@ -1,27 +1,284 @@
-import { buildApp } from "./app.js";
-import { config, rules } from "./config.js";
-import { connect, migrate } from "./db.js";
-import { rememberCode } from "./dev.js";
-if (config.production && !config.devTools)
-    throw new Error("There is no SMS provider yet, so this can't run in production. See docs/spec.md.");
-const sql = connect(config.databaseUrl);
-await migrate(sql);
-const app = await buildApp(sql, {
-    sendCode: (phone, code) => {
-        rememberCode(code);
-        console.log(`Login code for ${phone}: ${code}`);
-    },
-});
-const host = process.env.HOST ?? "0.0.0.0";
-await app.listen({ port: config.port, host });
-console.log(`Server ready on http://${host}:${config.port}${config.devTools ? " (developer tools on)" : ""}`);
-console.log(`The nearby list opens with ${rules.crowdMinimum} other people around.`);
-if (config.skipLoginCode)
-    console.log("Login codes are off: any phone number signs straight in.");
-for (const signal of ["SIGINT", "SIGTERM"]) {
-    process.once(signal, async () => {
-        await app.close();
-        await sql.end();
-        process.exit(0);
-    });
-}
+import{createHash as e,createHmac as t,randomBytes as n,randomInt as r,timingSafeEqual as i}from"node:crypto";import a from"@fastify/cookie";import o from"@fastify/websocket";import s from"fastify";import{z as c}from"zod";import{readFile as l,readdir as u}from"node:fs/promises";import d from"postgres";const f={threat:`Threats or violence`,minor:`Involves someone under 18`,stalking:`Stalking or tracking me`,harassment:`Harassment or hate`,sexual:`Unwanted sexual content`,spam:`Spam or scam`,other:`Something else`},p=[{phone:`+447700900001`,name:`Alice Moreau`,about:`Has chats in every state`},{phone:`+447700900002`,name:`Ben Achebe`,about:`Verified, and chatting with Alice`},{phone:`+447700900003`,name:`Chloe Tan`,about:`Waiting for a name check`}],m=`London`,h=process.env.NODE_ENV===`production`,g=process.env.DEV_TOOLS!==`0`;function _(e,t){let n=process.env[e];if(n)return n;if(h&&!g)throw Error(`${e} must be set in production`);return t}const v={production:h,port:Number(process.env.PORT??8080),databaseUrl:_(`DATABASE_URL`,`postgres://touchgrass:local-only@127.0.0.1:5440/touchgrass`),hashSecret:_(`HASH_SECRET`,`touch-grass-demo-secret`),webOrigin:process.env.WEB_ORIGIN??(h?``:`http://localhost:5190`),devTools:g,skipLoginCode:!h&&process.env.SKIP_LOGIN_CODE===`1`};function y(){let e=Number(process.env.CROWD_MINIMUM);return Number.isInteger(e)&&e>=1?e:1}const b={crowdMinimum:y(),listMaximum:20,activeMinutes:30,statusHours:4,usernameChangeHours:24,reappearMinutes:{min:2,max:10},openingsPerDay:20,searchesPerDay:30,searchRequestsPerDay:5,searchResults:10,movesPerHour:30,sessionDays:365,codeMinutes:10,codeAttempts:5,codesPerHour:5,codesPerHourPerIp:20};var x=class extends Error{status;code;constructor(e,t,n){super(n),this.status=e,this.code=t}};async function S(e,t,n,r,i){let[a]=await e`
+    select count(*)::int as used from identity.limited_actions
+    where account_id = ${t} and kind = ${n} and at > now() - make_interval(hours => ${i})`;return a.used>=r?!1:(await e`insert into identity.limited_actions (account_id, kind) values (${t}, ${n})`,!0)}const ee=`amber bold brave breezy bright brisk calm chirpy clever cosmic curious daring dewy dusky eager early easy fable feral fleet fuzzy gentle giddy golden happy hazy hidden hushed jolly keen kindly lively lucky lunar mellow merry misty mossy nimble patient placid plucky polite quick quiet rapid roaming rustic sandy shy silent sleepy snug solar spry steady sunny swift tidal velvet wandering wild windy witty woolly zesty`.split(` `),te=`badger beaver beetle bison bittern bobcat bunting cicada crane cricket curlew dormouse dove egret elk falcon ferret finch fox gecko grouse hare hedgehog heron hornet ibis jackdaw kestrel kite lark lemur lynx magpie marmot marten mole moose moth newt nightjar ocelot otter owl partridge pika pipit plover polecat quail rabbit raven robin shrew skylark snail sparrow squirrel starling stoat swallow thrush toad vole warbler weasel wren`.split(` `),ne=e=>e[r(e.length)],C=()=>`${ne(ee)}${ne(te)}${r(10,1e3)}`,re=[/https?:\/\/|www\./i,/\b[a-z0-9-]+\.(com|net|org|io|me|gg|in|co|uk|app|ly|xyz|link|tv|dev|ai)\b/i,/[\w.+-]+@[\w-]+/,/(^|\s)@\w{2,}/,/\d(?:[\s().-]*\d){6,}/,/\b(insta(gram)?|snap(chat)?|telegram|whatsapp|discord|kik)\b/i],ie=[/\bk+y+s+\b/i,/\b(kill|hang|hurt) (yourself|urself)\b/i,/\b(i('ll| will)|gonna|going to) (kill|hurt|find|stab|shoot|rape) (you|u)\b/i,/\brap(e|ist)\b/i,/\b(send|show) (me )?(your |ur )?nudes?\b/i,/\b(whore|slut|cunt)\b/i];function w(e){let t=e.normalize(`NFKC`).replace(/[​-‏⁠﻿]/g,``);if(re.some(e=>e.test(t)))throw new x(422,`contact_details`,`Leave out links, handles and phone numbers. You can share those once you're chatting.`);if(ie.some(e=>e.test(t)))throw new x(422,`abuse`,`This looks threatening or abusive, so it wasn't posted. Reword it to continue.`)}const ae=/* @__PURE__ */ new Set([`nearby`,`search`,`chats`,`you`,`to`,`api`,`dev`,`admin`,`login`,`logout`,`health`,`app`]);function T(e){return{name:e.real_name,about:e.about,photo:e.photo?`data:image/jpeg;base64,${e.photo.toString(`base64`)}`:null}}const E=e=>e.normalize(`NFKD`).replace(/[̀-ͯ]/g,``).normalize(`NFC`).toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu)??[];function D(e){let t=e.trim().replace(/^@+/,``).toLowerCase();if(t.length<3||t.length>30)throw new x(422,`handle`,`Username must be 3–30 characters.`);if(!/^[a-z0-9][a-z0-9._]*[a-z0-9]$/.test(t)||t.includes(`..`))throw new x(422,`handle`,`Use lowercase letters, numbers, dots, or underscores (no spaces or consecutive dots).`);if(ae.has(t))throw new x(422,`handle`,`That username is reserved. Try another one.`);return t}async function oe(e,t,n){let r;try{r=D(n)}catch(e){return{available:!1,handle:null,reason:e instanceof x?e.message:`Invalid username.`}}let[i]=await e`
+    select 1 from identity.profiles where lower(handle) = ${r} and account_id <> ${t}`;return i?{available:!1,handle:r,reason:`That username is already taken.`}:{available:!0,handle:r}}async function se(e,t,n){let[r]=await e`
+    select 1 from identity.profiles where lower(handle) = ${n} and account_id <> ${t}`;if(r)throw new x(409,`handle_taken`,`That username is already taken. Try another one.`)}function ce(e){throw typeof e==`object`&&e&&`code`in e&&e.code===`23505`?new x(409,`handle_taken`,`That username is already taken. Try another one.`):e}async function O(e,t,n,r={about:``,searchable:!0}){let i=le(r.about),a=n.normalize(`NFC`).trim().replace(/\s+/g,` `);if(!/^\p{L}[\p{L}\p{M} .'’-]+$/u.test(a))throw new x(422,`real_name`,`Enter your real name.`);let o=r.handle===void 0?void 0:D(r.handle);try{await e.begin(async e=>{o!==void 0&&await se(e,t,o),await e`
+        insert into identity.profiles as p (account_id, real_name, search_name, handle, about, search_when_verified, state, verified_at, searchable)
+        values (${t}, ${a}, ${E(a).map(e=>` ${e}`).join(``)}, ${o??null}, ${i}, ${r.searchable}, 'verified', now(), ${r.searchable})
+        on conflict (account_id) do update set real_name = excluded.real_name, search_name = excluded.search_name,
+          handle = coalesce(excluded.handle, p.handle),
+          about = excluded.about, search_when_verified = excluded.search_when_verified,
+          state = 'verified', verified_at = coalesce(p.verified_at, now()), searchable = excluded.searchable`,await A(e,t)})}catch(e){ce(e)}}async function k(e,t,n){await e.begin(async e=>{let[r]=await e`
+      update identity.profiles set state = ${n?`verified`:`declined`}, verified_at = ${n?e`now()`:null},
+        searchable = ${n} and search_when_verified
+      where account_id = ${t} and state = 'pending' returning searchable`;(r?.searchable||n)&&await A(e,t)})}function le(e){let t=e.trim().replace(/\s+/g,` `);return t&&w(t),t}async function A(e,t){await e`insert into identity.aliases (account_id, kind) values (${t}, 'profile')
+    on conflict (account_id) where kind = 'profile' do nothing`}async function j(e,t,n){let r=le(n.about),i=n.name?.normalize(`NFC`).trim().replace(/\s+/g,` `);if(i!==void 0&&!/^\p{L}[\p{L}\p{M} .'’-]+$/u.test(i))throw new x(422,`real_name`,`Enter your real name.`);let a=n.handle===void 0?void 0:D(n.handle);try{await e.begin(async e=>{let[o]=await e`
+        select state from identity.profiles where account_id = ${t} for update`;if(!o)throw new x(403,`not_ready`,`Finish setting up your profile first.`);a!==void 0&&await se(e,t,a),await e`
+        update identity.profiles set
+          real_name = coalesce(${i??null}, real_name),
+          search_name = coalesce(${i?E(i).map(e=>` ${e}`).join(``):null}, search_name),
+          handle = coalesce(${a??null}, handle),
+          about = ${r},
+          searchable = ${n.searchable},
+          show_distance = ${n.searchable&&n.showDistance},
+          state = 'verified'
+        where account_id = ${t}`,await A(e,t)})}catch(e){ce(e)}}async function ue(e,t,n){let r=n===null?null:Buffer.from(n,`base64`);if(r&&(r.length>4e4||r.readUIntBE(0,3)!==0xffd8ff))throw new x(422,`photo`,`That photo can't be used. Try another one.`);let[i]=await e`select 1 from identity.profiles where account_id = ${t}`;if(!i)throw new x(403,`not_ready`,`Finish setting up your profile first.`);await e`update identity.profiles set photo = ${r} where account_id = ${t}`}const de={bangalore:`Bengaluru`,bombay:`Mumbai`,calcutta:`Kolkata`,madras:`Chennai`,"new york city":`New York`,nyc:`New York`};function M(e){let t=e.normalize(`NFC`).trim().replace(/\s+/g,` `);if(t.length<2||t.length>80||!/^\p{L}[\p{L}\p{M}\s.'’-]*$/u.test(t))throw new x(422,`city`,`Enter a valid city name.`);return de[t.toLowerCase()]??t}function fe(e){let t=e.replace(/^::ffff:/,``);return!(!t||t===`::1`||t.startsWith(`127.`)||t.startsWith(`10.`)||t.startsWith(`192.168.`)||/^172\.(1[6-9]|2\d|3[0-1])\./.test(t))}async function pe(e,t){let n=t[`cf-ipcity`],r=Array.isArray(n)?n[0]:n;if(r)try{return{city:M(decodeURIComponent(r)),source:`header`}}catch{}let i=t[`x-forwarded-for`],a=t[`cf-connecting-ip`],o=[Array.isArray(a)?a[0]:a,...(Array.isArray(i)?i:[i]).flatMap(e=>(e??``).split(`,`)).map(e=>e.trim()),e].filter(e=>!!e).map(e=>e.replace(/^::ffff:/,``)).find(fe);if(!o)return{city:null,source:`none`};for(let e of[`https://ipwho.is/${encodeURIComponent(o)}`,`https://freeipapi.com/api/json/${encodeURIComponent(o)}`])try{let t=await fetch(e,{signal:AbortSignal.timeout(2500)});if(!t.ok)continue;let n=await t.json();if(n.success===!1)continue;let r=n.cityName??n.city;if(r)return{city:M(r),source:`ip`}}catch{}return{city:null,source:`none`}}const N=(e,n)=>t(`sha256`,v.hashSecret).update(`${e}:${n}`).digest();function P(e){let t=e.replace(/[\s().-]/g,``);if(!/^\+[1-9]\d{7,14}$/.test(t))throw new x(422,`phone`,`Enter your full number with the country code, for example +44 7700 900123.`);return t}async function me(e,t){let n=String(r(1e6)).padStart(6,`0`);if((await e`
+    insert into identity.login_codes as c (phone_hmac, code_hash, expires_at)
+    values (${N(`phone`,t)}, ${N(`code`,t+n)}, now() + make_interval(mins => ${b.codeMinutes}))
+    on conflict (phone_hmac) do update set
+      code_hash = excluded.code_hash,
+      expires_at = excluded.expires_at,
+      attempts = 0,
+      sent_at = now(),
+      window_started_at = case when c.window_started_at < now() - interval '1 hour' then now() else c.window_started_at end,
+      sent_in_window = case when c.window_started_at < now() - interval '1 hour' then 1 else c.sent_in_window + 1 end
+    where c.window_started_at < now() - interval '1 hour' or c.sent_in_window < ${b.codesPerHour}
+    returning 1`).length===0)throw new x(429,`too_many_codes`,`That's too many codes for this number. Try again in an hour.`);return n}async function he(e,t,n){let r=N(`phone`,t),[a]=await e`
+    update identity.login_codes set attempts = attempts + 1
+    where phone_hmac = ${r} and expires_at > now() and attempts < ${b.codeAttempts}
+    returning code_hash`;if(!a||!i(a.code_hash,N(`code`,t+n)))throw new x(401,`wrong_code`,`That code is wrong or has expired. Check it, or ask for a new one.`);return await e`update identity.login_codes set expires_at = now() where phone_hmac = ${r}`,F(e,t)}async function F(e,t){let[n]=await e`
+    insert into identity.accounts (phone_hmac) values (${N(`phone`,t)})
+    on conflict (phone_hmac) do update set phone_hmac = excluded.phone_hmac returning id`;return I(e,n.id)}async function I(e,t){let r=n(32).toString(`base64url`);return await e`insert into identity.sessions (token_hash, account_id, expires_at)
+    values (${N(`session`,r)}, ${t}, now() + make_interval(days => ${b.sessionDays}))`,r}async function ge(e,t){if(!t)return null;let[n]=await e`
+    update identity.sessions
+    set expires_at = case
+      when expires_at < now() + make_interval(days => ${b.sessionDays-30})
+        then now() + make_interval(days => ${b.sessionDays})
+      else expires_at
+    end
+    where token_hash = ${N(`session`,t)} and expires_at > now()
+    returning account_id`;return n?.account_id??null}async function _e(e,t){await e`delete from identity.sessions where token_hash = ${N(`session`,t)}`}async function L(e,t){let n=v.devTools,[r]=await e`
+    select a.adult_declared_at is not null as adult,
+      coalesce(a.refused_until > current_date, false) as refused,
+      al.name, a.city, pr_al.id as link_id,
+      al.created_at + make_interval(hours => ${b.usernameChangeHours}) as changeable_at,
+      case when al.visible_from > now() then al.visible_from end as visible_from,
+      case when p.status_expires_at > now() then p.status end as status,
+      pr.state as profile_state, pr.real_name, pr.handle, coalesce(pr.about, '') as about, pr.photo,
+      coalesce(pr.searchable, false) as searchable, coalesce(pr.show_distance, false) as show_distance,
+      coalesce(pr.search_when_verified, false) as search_when_verified
+    from identity.accounts a
+    left join identity.profiles pr on pr.account_id = a.id
+    left join identity.aliases al on al.account_id = a.id and al.kind = 'nearby' and al.retired_at is null
+    left join identity.aliases pr_al on pr_al.account_id = a.id and pr_al.kind = 'profile'
+    left join nearby.presence p on p.alias_id = al.id
+    where a.id = ${t}`;if(!r)throw new x(401,`signed_out`,`Sign in to continue.`);return r.refused?{stage:`refused`,devTools:n}:r.adult?!r.real_name||!r.name||!r.link_id?{stage:`name`,devTools:n}:{stage:`ready`,profile:{state:`verified`,...T({real_name:r.real_name,about:r.about,photo:r.photo}),handle:r.handle,searchable:r.searchable,showDistance:r.show_distance},username:r.name,city:r.city??`Nearby`,linkId:r.handle??r.link_id,status:r.status,changeableAt:r.changeable_at.toISOString(),visibleFrom:r.visible_from?.toISOString()??null,devTools:n}:{stage:`age`,devTools:n}}function ve(e){let[t,n,r]=e.split(`-`).map(Number);return new Date(Date.UTC(t+18,n-1,r)).toISOString().slice(0,10)}async function ye(e,t,n){let r=(/* @__PURE__ */ new Date()).toISOString().slice(0,10);if(Number.isNaN(Date.parse(n))||new Date(n).toISOString().slice(0,10)!==n||n>r||n<`1900-01-01`)throw new x(422,`birth_date`,`Enter your real date of birth.`);let i=ve(n);i>r?await e`update identity.accounts set refused_until = ${i} where id = ${t} and adult_declared_at is null`:await e`
+    update identity.accounts set adult_declared_at = now(), terms_accepted_at = now()
+    where id = ${t} and adult_declared_at is null and (refused_until is null or refused_until <= current_date)`}async function be(e,t){for(;;){let n=C();if((await e`
+      update identity.accounts set candidate_name = ${n}
+      where id = ${t} and not exists (select 1 from identity.aliases where name = ${n}) returning 1`).length>0)return n}}async function xe(e,t){await e.begin(async e=>{let[n]=await e`
+      select candidate_name, adult_declared_at is not null as adult from identity.accounts where id = ${t} for update`;if(!n?.adult)throw new x(403,`not_ready`,`Finish signing up first.`);let i=n.candidate_name;if(!i)throw new x(409,`no_candidate`,`Shuffle a username first.`);let[a]=await e`
+      select id, created_at > now() - make_interval(hours => ${b.usernameChangeHours}) as locked
+      from identity.aliases where account_id = ${t} and kind = 'nearby' and retired_at is null`;if(a?.locked)throw new x(429,`too_soon`,`You can change your username once a day.`);let o=0;if(a&&(await e`update identity.aliases set retired_at = now() where id = ${a.id}`,await e`delete from nearby.presence where alias_id = ${a.id}`,o=r(b.reappearMinutes.min*60,b.reappearMinutes.max*60+1)),(await e`
+      insert into identity.aliases (account_id, name, visible_from)
+      values (${t}, ${i}, now() + make_interval(secs => ${o}))
+      on conflict (name) do nothing returning 1`).length===0)throw new x(409,`name_taken`,`Someone just took that one. Shuffle again.`);await e`update identity.accounts set candidate_name = null where id = ${t}`})}async function R(e,t){let[n]=await e`
+    select id, name from identity.aliases where account_id = ${t} and kind = 'nearby' and retired_at is null`;if(!n)throw new x(403,`not_ready`,`Finish signing up first.`);return n}async function Se(e,t,n){let[r]=await e`
+    select adult_declared_at is not null as adult, city from identity.accounts where id = ${t}`;if(!r?.adult)throw new x(403,`not_ready`,`Finish signing up first.`);await O(e,t,n.name,{about:n.about??``,searchable:n.searchable??!0,handle:n.username}),await k(e,t,!0),await A(e,t);let[i]=await e`
+    select id from identity.aliases where account_id = ${t} and kind = 'nearby' and retired_at is null`;if(!i)for(;!((await e`
+        insert into identity.aliases (account_id, name, kind) values (${t}, ${C()}, 'nearby')
+        on conflict (name) do nothing returning 1`).length>0););let a=r.city;if(n.city)try{a=M(n.city)}catch{}await Ce(e,t,a||`Nearby`,!0)}async function Ce(e,t,n,r=!1){let i=await R(e,t),a=M(n);return await e.begin(async e=>{let[n]=await e`select city from identity.accounts where id = ${t} for update`;if(n?.city&&n.city.toLowerCase()!==a.toLowerCase()&&!r&&!await S(e,t,`move`,b.movesPerHour,1))throw new x(429,`too_many_moves`,`You've changed cities too many times recently. Try again later.`);await e`update identity.accounts set city = ${a} where id = ${t}`,await e`
+      insert into nearby.presence (alias_id, city, last_active) values (${i.id}, ${a}, now())
+      on conflict (alias_id) do update set city = excluded.city, last_active = now()`}),a}async function z(e,t){let[n]=await e`select city from identity.accounts where id = ${t}`;return n?.city??`Nearby`}async function B(e,t){for(;;){let[n]=await e`
+      insert into identity.aliases (account_id, name, kind) values (${t}, ${C()}, 'search')
+      on conflict (name) do nothing returning id, name`;if(n)return n}}const V=(e,t)=>e`
+  exists (select 1 from identity.blocks b
+    where (b.blocker_id = ${t} and b.blocked_id = al.account_id)
+       or (b.blocked_id = ${t} and b.blocker_id = al.account_id))`,H=(e,t)=>e`
+  exists (select 1 from identity.blocks b
+    where ((b.blocker_id = ${t} and b.blocked_id = al.account_id)
+        or (b.blocked_id = ${t} and b.blocker_id = al.account_id))
+      and (al.created_at > b.created_at or exists (
+        select 1 from identity.block_aliases x
+        where x.blocker_id = b.blocker_id and x.blocked_id = b.blocked_id and x.alias_id = al.id)))`;async function we(e,t,n,r){await e`insert into identity.blocks (blocker_id, blocked_id) values (${t}, ${n}) on conflict do nothing`,await e`
+    insert into identity.block_aliases (blocker_id, blocked_id, alias_id)
+    select ${t}, ${n}, id from identity.aliases where id = any(${r}) on conflict do nothing`}async function Te(e,t,n,r){let i=await e`
+    select al.id from identity.aliases al
+    join chat.members m on m.alias_id = al.id and m.reveal = 'shown'
+    join chat.members other on other.chat_id = m.chat_id and other.alias_id <> m.alias_id
+    join identity.aliases seen_by on seen_by.id = other.alias_id and seen_by.account_id = ${n}
+    where al.account_id = ${t}`;if(i.length===0)return[r];let a=await e`select id from identity.aliases where account_id = ${t} and kind = 'profile'`,o=[...i,...a].map(e=>e.id);return o.includes(r)?o:[r]}async function Ee(e,t,n){await e`
+    insert into nearby.presence (alias_id, city, last_active) values (${t}, ${n}, now())
+    on conflict (alias_id) do update set city = excluded.city, last_active = now()`}async function De(e,t,n){return e`
+    select al.id, al.account_id, pr.real_name as name, pr.about, pr.photo,
+      coalesce(p.last_active, al.created_at) as last_active,
+      case when p.status_expires_at > now() then p.status end as status,
+      (select count(*)::int from chat.messages m
+        join identity.aliases ma on ma.id = m.alias_id
+        where ma.account_id = a.id and not m.withheld and m.created_at > now() - interval '7 days') as recent_messages,
+      (select max(m.created_at) from chat.messages m
+        join identity.aliases ma on ma.id = m.alias_id
+        where ma.account_id = a.id and not m.withheld) as last_message_at,
+      ${V(e,t)} as blocked
+    from identity.aliases al
+    join identity.accounts a on a.id = al.account_id
+    join identity.profiles pr on pr.account_id = a.id
+    left join identity.aliases nb on nb.account_id = a.id and nb.kind = 'nearby' and nb.retired_at is null
+    left join nearby.presence p on p.alias_id = nb.id
+    where ${n?e`lower(coalesce(p.city, a.city)) = lower(${n})`:e`coalesce(p.city, a.city) is not null`}
+      and al.kind = 'profile'
+      and al.account_id <> ${t}
+      and not ${H(e,t)}`}async function U(e,t,n){let r=await De(e,t,n);return r.length>=b.crowdMinimum?r:null}async function Oe(e,t,n){let r=await U(e,t,n);if(r)return{scope:`city`,people:r};let i=await De(e,t,null);return i.length>0?{scope:`anywhere`,people:i}:null}function ke(e){let t=e.recent_messages>0?432e5+Math.min(e.recent_messages,25)*36e5:0;return Math.max(e.last_active.getTime(),e.last_message_at?.getTime()??0)+t}async function Ae(t,n){let r=await R(t,n),i=await z(t,n);await Ee(t,r.id,i);let a=await Oe(t,n,i);if(!a)return{enough:!1,needed:b.crowdMinimum,city:i};let o=t=>e(`sha256`).update(n+t).digest(`hex`),s=[...a.people].sort((e,t)=>ke(t)-ke(e)),c=Math.ceil(b.listMaximum/2),l=s.slice(0,c),u=new Set(l.map(e=>e.id)),d=a.people.filter(e=>!u.has(e.id)).map(e=>({p:e,key:o(`${e.id}:${Math.floor(Date.now()/6e5)}`)})).sort((e,t)=>e.key<t.key?-1:1).slice(0,b.listMaximum-l.length).map(({p:e})=>e),f=[...l,...d].map(e=>({p:e,key:o(e.id)})).sort((e,t)=>Number(!e.p.status)-Number(!t.p.status)||(e.key<t.key?-1:1)).map(({p:e})=>e),p=await t`
+    select mine.chat_id, theirs.alias_id
+    from identity.aliases my_al
+    join chat.members mine on mine.alias_id = my_al.id and mine.is_sender and not mine.hidden
+    join chat.members theirs on theirs.chat_id = mine.chat_id and theirs.alias_id = any(${f.map(e=>e.id)})
+    where my_al.account_id = ${n}`,m=new Map(p.map(e=>[e.alias_id,e.chat_id]));return{enough:!0,total:a.people.length,city:i,scope:a.scope,people:f.map(e=>({id:e.id,...T({real_name:e.name,about:e.about,photo:e.photo}),status:e.status,chatId:m.get(e.id)??null}))}}async function W(e,t,n){let r=(await Oe(e,t,await z(e,t)))?.people.find(e=>e.id===n);if(!r)throw new x(404,`gone`,`They're no longer available.`);return r}async function G(e,t,n){let r=await R(e,t),i=await z(e,t),a=n.trim().replace(/\s+/g,` `)||null;a&&w(a),await e`
+    insert into nearby.presence (alias_id, city, status, status_expires_at, last_active)
+    values (${r.id}, ${i}, ${a}, now() + make_interval(hours => ${b.statusHours}), now())
+    on conflict (alias_id) do update set status = excluded.status, status_expires_at = excluded.status_expires_at`}const je=(e,t)=>e`
+  from identity.profiles pr
+  join identity.aliases al on al.account_id = pr.account_id and al.kind = 'profile'
+  where pr.searchable and pr.account_id <> ${t} and not ${H(e,t)}`,Me=(e,t)=>e`
+  from identity.profiles pr
+  join identity.aliases al on al.account_id = pr.account_id and al.kind = 'profile'
+  where pr.account_id <> ${t} and not ${H(e,t)}`;async function K(e,t,n){if(n.length===0)return[];let r=await e`
+    select mine.chat_id, theirs.alias_id from identity.aliases me
+    join chat.members mine on mine.alias_id = me.id and mine.is_sender and not mine.hidden
+    join chat.members theirs on theirs.chat_id = mine.chat_id and theirs.alias_id = any(${n.map(e=>e.id)})
+    where me.account_id = ${t} and me.kind = 'search'`,i=new Map(r.map(e=>[e.alias_id,e.chat_id])),a=await ze(e,t,n);return n.map(e=>({id:e.id,...T(e),distance:a.get(e.id)??null,chatId:i.get(e.id)??null}))}async function Ne(e,t,n){let r=E(n);if(r.join(``).length<3)throw new x(422,`short_query`,`Type at least three letters of their name.`);if(!await S(e,t,`search`,b.searchesPerDay,24))throw new x(429,`too_many_searches`,`You've searched as much as you can today. Try again tomorrow.`);let i=await e`
+    select al.id, pr.account_id, pr.real_name, pr.about, pr.photo, pr.show_distance, ${V(e,t)} as blocked
+    ${je(e,t)} and pr.search_name like all(${r.map(e=>`% ${e}%`)})
+    order by pr.real_name, al.id limit ${b.searchResults+1}`,a=i.slice(0,b.searchResults);return{people:await K(e,t,a),more:i.length>a.length}}function Pe(e){let t=e.replace(/[\s().-]/g,``);return/^\+[1-9]\d{7,14}$/.test(t)?t:null}async function Fe(e,t,n){let r=[...new Set(n.map(Pe).filter(e=>!!e))].map(e=>N(`phone`,e));return r.length===0?[]:K(e,t,await e`
+    select al.id, pr.account_id, pr.real_name, pr.about, pr.photo, pr.show_distance, ${V(e,t)} as blocked
+    from identity.accounts a
+    join identity.profiles pr on pr.account_id = a.id
+    join identity.aliases al on al.account_id = a.id and al.kind = 'profile'
+    where a.phone_hmac = any(${r}::bytea[])
+      and pr.account_id <> ${t}
+      and not ${H(e,t)}
+    order by pr.real_name, al.id`)}async function Ie(e,t,n){let r=n.trim().replace(/^@+/,``),i=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(r),a=e=>i?e`al.id = ${r}`:e`lower(pr.handle) = lower(${r})`,[o]=await e`
+    select 1 from identity.aliases al
+    join identity.profiles pr on pr.account_id = al.account_id
+    where al.kind = 'profile' and al.account_id = ${t} and ${a(e)}`;if(o)return{person:null,isSelf:!0};let[s]=await e`
+    select al.id, pr.account_id, pr.real_name, pr.about, pr.photo, pr.show_distance, ${V(e,t)} as blocked
+    ${Me(e,t)} and ${a(e)}`;if(!s)return{person:null,isSelf:!1};let[c]=await K(e,t,[s]);return{person:c??null,isSelf:!1}}async function q(e,t,n){let[r]=await e`
+    select al.id, pr.account_id, pr.real_name, pr.about, pr.photo, pr.show_distance, ${V(e,t)} as blocked
+    ${Me(e,t)} and al.id = ${n}`;if(!r)throw new x(404,`gone`,`They're no longer available.`);return r}async function Le(e,t){let[n]=await e`
+    select coalesce(p.city, a.city) as city
+    from identity.accounts a
+    left join identity.aliases al on al.account_id = a.id and al.kind = 'nearby' and al.retired_at is null
+    left join nearby.presence p on p.alias_id = al.id
+    where a.id = ${t}`;return n?.city??null}function Re(e,t){return e.trim().toLowerCase()===t.trim().toLowerCase()?`nearby`:`far`}async function ze(e,t,n){let r=/* @__PURE__ */ new Map,i=n.filter(e=>e.show_distance),a=i.length>0?await Le(e,t):null;if(!a||!await U(e,t,a))return r;for(let n of i){let i=await Le(e,n.account_id);if(!i||!await U(e,n.account_id,i))continue;let[o]=await e`select 1 from identity.blocks where blocker_id = ${n.account_id} and blocked_id = ${t}`;o||r.set(n.id,Re(a,i))}return r}var Be=class{onDelivered=()=>{};onOffered=()=>{};#e;#t;constructor(e,t){this.#e=e,this.#t=t}async#n(e,t,n,r=!1){let[i]=await e`
+      select c.state, c.kind, mine.alias_id as my_alias, mine.is_sender as i_wrote_first,
+        theirs.alias_id as their_alias, al.account_id as their_account,
+        me.kind as my_kind, al.kind as their_kind,
+        mine.reveal as my_reveal, theirs.reveal as their_reveal, mine.offer as my_offer, theirs.offer as their_offer,
+        ${V(e,n)} as blocked
+      from chat.chats c
+      join chat.members mine on mine.chat_id = c.id and not mine.hidden
+      join identity.aliases me on me.id = mine.alias_id and me.account_id = ${n}
+      join chat.members theirs on theirs.chat_id = c.id and theirs.alias_id <> mine.alias_id
+      join identity.aliases al on al.id = theirs.alias_id
+      where c.id = ${t} ${r?e`for update of c`:e``}`;if(!i)throw new x(404,`no_chat`,`This chat is no longer available.`);return i}async list(e){return(await this.#e`
+      select c.id, c.kind, c.state, mine.is_sender as first, theirs.display_name as username, mine.display_name as you_are,
+        mine.reveal as my_reveal, mine.offer as my_offer, theirs.offer as their_offer,
+        me.kind = 'profile' as i_am_profile, my_profile.real_name as my_name,
+        known.yes as known, pr.real_name, pr.about, pr.photo,
+        last.body, last.created_at as at,
+        (select count(*)::int from chat.messages m
+          where m.chat_id = c.id and m.seq > mine.last_read_seq and m.alias_id <> mine.alias_id and not m.withheld) as unread
+      from identity.aliases me
+      join chat.members mine on mine.alias_id = me.id and not mine.hidden
+      join chat.chats c on c.id = mine.chat_id
+      join chat.members theirs on theirs.chat_id = c.id and theirs.alias_id <> mine.alias_id
+      join identity.aliases them on them.id = theirs.alias_id
+      cross join lateral (select them.kind = 'profile' or theirs.reveal = 'shown' as yes) known
+      -- Joined only when the caller may know the name, so it can't slip out further down.
+      left join identity.profiles pr on pr.account_id = them.account_id and known.yes
+      left join identity.profiles my_profile on my_profile.account_id = ${e}
+      join lateral (
+        select body, created_at from chat.messages m
+        where m.chat_id = c.id and (m.alias_id = mine.alias_id or not m.withheld)
+        order by seq desc limit 1) last on true
+      where me.account_id = ${e} and not (c.state = 'ignored' and not mine.is_sender)
+      order by last.created_at desc`).map(e=>{let t=e.i_am_profile||e.my_reveal!==`none`,n=e.my_offer===`open`||e.my_offer===`withheld`?`mine`:e.their_offer===`open`?`theirs`:null;return{id:e.id,kind:e.kind,username:e.username,person:e.known?T(e):null,youAre:e.i_am_profile?e.my_name:e.you_are,youAreKnown:t,offer:n,canOffer:e.kind===`nearby`&&e.state===`accepted`&&e.my_offer===`none`&&!n&&!t&&!e.known,state:e.state===`accepted`?`open`:e.first?`sent`:`request`,lastText:e.body,lastAt:e.at.toISOString(),unread:e.unread}})}async messages(e,t){let n=await this.#n(this.#e,t,e);return(await this.#e`
+      select * from (
+        select id, alias_id, body, created_at, seq from chat.messages
+        where chat_id = ${t} and (alias_id = ${n.my_alias} or not withheld)
+        order by seq desc limit 500) recent
+      order by seq`).map(e=>({id:e.id,mine:e.alias_id===n.my_alias,text:e.body,at:e.created_at.toISOString()}))}async markRead(e,t){let n=await this.#n(this.#e,t,e);await this.#e`
+      update chat.members set last_read_seq = (select last_seq from chat.chats where id = ${t})
+      where chat_id = ${t} and alias_id = ${n.my_alias}`}async#r(e,t,n,r,i){let[a]=await e`
+      with next as (update chat.chats set last_seq = last_seq + 1 where id = ${t} returning last_seq)
+      insert into chat.messages (chat_id, alias_id, seq, body, withheld)
+      select ${t}, ${n}, last_seq, ${r}, ${i} from next returning id, created_at`;return{id:a.id,mine:!0,text:r,at:a.created_at.toISOString()}}open(e,t,n){return this.#i(e,n,async n=>{let r=await W(n,e,t),i=`search:${N(`pair`,`${e}:${r.id}`).toString(`base64url`)}`;return{kind:`nearby`,toAccount:r.account_id,blocked:r.blocked,keys:[i,`${i}:b`],limit:b.openingsPerDay,sender:()=>B(n,e),recipient:{id:r.id,name:null}}})}openFromSearch(e,t,n){return this.#i(e,n,async n=>{let r=await q(n,e,t),i=`search:${N(`pair`,`${e}:${t}`).toString(`base64url`)}`;return{kind:`search`,toAccount:r.account_id,blocked:r.blocked,keys:[i,`${i}:b`],limit:b.searchRequestsPerDay,sender:()=>B(n,e),recipient:{id:r.id,name:null}}})}async#i(e,t,n){w(t);let r=await this.#e.begin(async r=>{let{kind:i,toAccount:a,blocked:o,keys:s,limit:c,sender:l,recipient:u}=await n(r),d=async()=>{await r`update chat.chats c set state = 'requested' where pair_key = ${s[0]} and state = 'ignored'
+          and exists (select 1 from chat.members m join identity.aliases al on al.id = m.alias_id
+            where m.chat_id = c.id and al.account_id = ${e} and not m.is_sender)`;let[t]=await r`select id from chat.chats where pair_key = any(${s}) order by created_at limit 1`;return t&&{chatId:t.id,sent:!1,deliver:!1,toAccount:a}},f=await d();if(f)return f;let[p]=await r`
+        insert into chat.chats (pair_key, kind) values (${s[+!!o]}, ${i}) on conflict (pair_key) do nothing returning id`;if(!p)return await d();if(!await S(r,e,`opening:${i}`,c,24))throw new x(429,`too_many_openings`,i===`search`?`You've written to as many people from search as you can today. Try again tomorrow.`:`You've started as many new chats as you can today. Try again tomorrow.`);let m=await l();return await r`insert into chat.members (chat_id, alias_id, display_name, is_sender, hidden) values
+        (${p.id}, ${m.id}, ${m.name}, true, false), (${p.id}, ${u.id}, ${u.name}, false, ${o})`,await this.#r(r,p.id,m.id,t,o),{chatId:p.id,sent:!0,deliver:!o,toAccount:a}});return r.sent&&this.#t.send(e,{type:`chats`}),r.deliver&&this.#a(r.chatId,r.toAccount,{type:`chats`}),{chatId:r.chatId,sent:r.sent}}async send(e,t,n){let{message:r,side:i}=await this.#e.begin(async r=>{let i=await this.#n(r,t,e,!0);if(i.state!==`accepted`)throw new x(409,`waiting`,i.i_wrote_first?`You can write again once they accept.`:`Accept the request to reply.`);return{side:i,message:await this.#r(r,t,i.my_alias,n,i.blocked)}});return this.#t.send(e,{type:`message`,chatId:t,message:r}),i.blocked||this.#a(t,i.their_account,{type:`message`,chatId:t,message:{...r,mine:!1}}),r}#a(e,t,n){this.#t.send(t,n),this.onDelivered(e,t)}async answer(e,t,n){let r=await this.#e.begin(async r=>{let i=await this.#n(r,t,e,!0);if(i.i_wrote_first)throw new x(403,`not_yours`,`Only the other person can accept this.`);return i.state!==`accepted`&&await r`update chat.chats set state = ${n===`accept`?`accepted`:`ignored`} where id = ${t}`,i});this.#t.send(e,{type:`chats`}),n===`accept`&&!r.blocked&&this.#t.send(r.their_account,{type:`chats`})}async remove(e,t){let n=await this.#e.begin(async n=>{let r=await this.#n(n,t,e,!0);if(r.state!==`accepted`)throw new x(409,`waiting`,`You can delete a chat once it's been accepted.`);return await n`delete from chat.chats where id = ${t}`,r});this.#t.send(e,{type:`removed`,chatId:t}),this.#t.send(n.their_account,{type:`removed`,chatId:t})}async reveal(e,t){await this.#l(e,t,async(n,r)=>{await this.#s(n,e,r),this.#o(r)||(await this.#c(n,t,r.my_alias,{reveal:r.blocked?`withheld`:`shown`,offer:r.my_offer===`none`?`none`:`closed`}),r.their_offer===`open`&&!r.blocked&&await this.#c(n,t,r.their_alias,{reveal:`shown`,offer:`closed`}))})}async swap(e,t){await this.#l(e,t,async(n,r)=>{if(await this.#s(n,e,r),r.their_offer!==`open`||r.blocked)throw new x(409,`no_offer`,`This offer is no longer open.`);await this.#c(n,t,r.my_alias,{reveal:`shown`,offer:r.my_offer===`none`?`none`:`closed`}),await this.#c(n,t,r.their_alias,{reveal:`shown`,offer:`closed`})})}async offer(e,t){let n=await this.#l(e,t,async(n,r)=>{if(await this.#s(n,e,r),r.my_offer!==`none`)throw new x(409,`offered`,`You can only offer once in each chat.`);if(r.kind===`search`||this.#o(r)||r.their_reveal===`shown`)throw new x(409,`known`,`One of you is already known here, so there's nothing to swap.`);if(r.their_offer===`open`)throw new x(409,`their_offer`,`They've already offered to swap. You can accept that.`);await this.#c(n,t,r.my_alias,{reveal:r.my_reveal,offer:r.blocked?`withheld`:`open`})});n.blocked||this.onOffered(t,n.their_account)}async withdrawOffer(e,t){await this.#l(e,t,async(e,n)=>{(n.my_offer===`open`||n.my_offer===`withheld`)&&await this.#c(e,t,n.my_alias,{reveal:n.my_reveal,offer:`closed`})})}#o=e=>e.my_kind===`profile`||e.my_reveal!==`none`;async#s(e,t,n){if(n.state!==`accepted`)throw new x(409,`waiting`,`You can do this once the chat has been accepted.`);let[r]=await e`select 1 from identity.profiles where account_id = ${t} and state = 'verified'`;if(!r)throw new x(403,`not_verified`,`Verify your name first. You can do that under You.`)}async#c(e,t,n,r){await e`update chat.members set reveal = ${r.reveal}, offer = ${r.offer} where chat_id = ${t} and alias_id = ${n}`}async#l(e,t,n){let r=await this.#e.begin(async r=>{let i=await this.#n(r,t,e,!0);return await n(r,i),i});return this.#t.send(e,{type:`chats`}),r.blocked||this.#t.send(r.their_account,{type:`chats`}),r}async#u(e,t,n,r,i){await we(e,t,n,[...await Te(e,n,t,r),...i?await Te(e,t,n,i):[]])}async blockFromChat(e,t){await this.#e.begin(async n=>{let r=await this.#n(n,t,e);await this.#u(n,e,r.their_account,r.their_alias,r.my_alias),await n`update chat.members set hidden = true where chat_id = ${t} and alias_id = ${r.my_alias}`}),this.#t.send(e,{type:`removed`,chatId:t})}#d=(e,t,n,r)=>n===`nearby`?W(e,t,r):q(e,t,r);async blockFound(e,t,n){await this.#e.begin(async r=>{let i=await this.#d(r,e,t,n);await this.#u(r,e,i.account_id,n,t===`nearby`?(await R(r,e)).id:null),await r`
+        update chat.members mine set hidden = true from identity.aliases al, chat.members theirs
+        where al.id = mine.alias_id and al.account_id = ${e}
+          and theirs.chat_id = mine.chat_id and theirs.alias_id = ${n}`}),this.#t.send(e,{type:`chats`})}async reportFromChat(e,t,n,r){let i=await this.#n(this.#e,t,e),a=(await this.messages(e,t)).slice(-100).map(e=>({from:e.mine?`reporter`:`reported`,text:e.text,at:e.at}));await this.#e`
+      insert into chat.reports (chat_id, reporter_alias_id, reported_alias_id, reason, note, evidence)
+      values (${t}, ${i.my_alias}, ${i.their_alias}, ${n}, ${r}, ${this.#e.json(a)})`}async reportFound(e,t,n,r,i){let a=await R(this.#e,e),o=t===`nearby`?await W(this.#e,e,n).then(e=>[{from:`reported`,profile:!0,about:e.about}]):await q(this.#e,e,n).then(e=>[{from:`reported`,profile:!0,about:e.about}]);await this.#e`
+      insert into chat.reports (reporter_alias_id, reported_alias_id, reason, note, evidence)
+      values (${a.id}, ${n}, ${r}, ${i}, ${this.#e.json(o)})`}};const Ve=[`Bored at the airport, anyone for coffee?`,`Looking for a fourth for doubles tennis`,`First week in town. What should I eat?`,`Reading in the park, happy to be interrupted`,`Anyone else hear that thunder?`,`Walking the dog, he's very friendly`,`Is the farmers' market still on?`,`Need a pub quiz team tonight`],J=[[`Priya Sharma`,`Runs the Thursday life drawing class`],[`Priya Nair`,`Plays bass in Low Tide`],[`Tom Okafor`,`Bakes at Crumb on Elm Street`],[`Marta Kowalska`,`Teaches cello`],[`José Álvarez`,`Always has a dog with him`],[`Wen Li`,`Allotment 14`],[`Aoife Byrne`,`Goalkeeper, Sunday league`],[`Samuel Adeyemi`,`Night shift at the library`],[`Hana Suzuki`,`Cycles everywhere`],[`Daniel Osei`,`Runs the quiz at the Crown`]],He=[`Hey, is it always this quiet round here?`,`Hi! Do you know anywhere good for lunch?`,`Are you at the concert too?`],Ue=[`Ha, same here.`,`Good question. What do you think?`,`I was just about to say that.`,`Tell me more.`,`Not sure, I only just got here.`],Y=e=>e[r(e.length)];let We=null;const Ge=e=>void(We=e);function Ke(e,t,i,a,o){if(!v.devTools)throw Error(`Developer tools are disabled`);if(e.get(`/api/dev/code`,async()=>({code:We})),v.production)return;let s=p.map(e=>N(`phone`,e.phone));async function l(e){await t.begin(async t=>{let n=(await t`
+        select id from identity.accounts where is_fake or phone_hmac = any(${e.testAccounts?s:[]}::bytea[])`).map(e=>e.id),r=(await t`
+        select id from identity.aliases where account_id = any(${n})`).map(e=>e.id);await t`delete from chat.chats where id in (select chat_id from chat.members where alias_id = any(${r}))`,await t`delete from chat.reports where reported_alias_id = any(${r}) or reporter_alias_id = any(${r})`,await t`delete from identity.accounts where id = any(${n})`})}async function u(e,n,r){let[i]=await t`
+      insert into identity.accounts (phone_hmac, adult_declared_at, terms_accepted_at, is_fake, city)
+      values (${e}, now(), now(), ${n}, ${r}) returning id`;return await be(t,i.id),await xe(t,i.id),await t`insert into nearby.presence (alias_id, city, last_active) values (${(await R(t,i.id)).id}, ${r}, now() + interval '1 day')`,i.id}async function d(e,i){let a=M(e),o=[];for(let e=0;e<i;e++){let i=await u(n(32),!0,a);r(3)===0&&await G(t,i,Y(Ve));let[s,c]=J[e%J.length];await O(t,i,s),await k(t,i,!0),await j(t,i,{about:c,searchable:e<J.length,showDistance:e%2==0}),o.push(i)}return await t`update nearby.presence p set status_expires_at = now() + interval '1 day'
+      from identity.aliases al where al.id = p.alias_id and al.account_id = any(${o}) and p.status is not null`,o}async function f(e){let[n]=await t`select id from identity.aliases where account_id = ${e} and kind = 'profile'`;if(!n)throw new x(409,`not_searchable`,`Let people find you by name first.`);return n.id}let h=!1;async function g(){await l({testAccounts:!0});let[,,e,n,,r,a,o]=await d(m,45),[c,h,g]=await Promise.all(s.map(e=>u(e,!1,m)));await t`update identity.aliases set created_at = now() - interval '2 days' where account_id = any(${[c,h,g]})`,await O(t,c,p[0].name),await k(t,c,!0),await j(t,c,{about:`Paints the canal boats`,searchable:!0,showDistance:!0}),await G(t,c,`Sketching by the Serpentine`),await O(t,h,p[1].name),await k(t,h,!0),await j(t,h,{about:`Repairs old radios`,searchable:!1,showDistance:!1}),await G(t,h,`Anyone for a game of chess?`),await O(t,g,p[2].name,{about:`Grows prize tomatoes`,searchable:!0});async function _(e,t,n,r,[a,...o]){let{chatId:s}=r===`nearby`?await i.open(e,await f(t),a):await i.openFromSearch(e,await f(t),a);await i.answer(t,s,`accept`);for(let[n,r]of o.entries())await i.send(n%2==0?t:e,s,r);return await i.markRead(c,s),await v(s,n),s}let v=(e,n)=>t`
+      update chat.messages m set created_at = now() - make_interval(mins => ${n} + (c.last_seq - m.seq) * 2)
+      from chat.chats c where c.id = m.chat_id and c.id = ${e}`;await v((await i.open(o,await f(c),`Hi! Do you know anywhere good for lunch?`)).chatId,4),await v((await i.openFromSearch(r,await f(c),`I think you painted my uncle's boat. Was it the red one?`)).chatId,9),await _(c,h,12,`nearby`,[`Is that your radio I can hear?`,`Guilty. Too loud?`,`Not at all, turn it up`,`Ha. Any requests?`]);let y=await _(a,c,25,`nearby`,[`Did you see the heron?`,`Yes! It stole someone's sandwich`,`That was my sandwich`]);await i.offer(a,y);let b=await _(e,c,50,`nearby`,[`You were asking about good bread`,`I was. Any tips?`,`Come by the bakery, I'll tell you who I am`]);await i.reveal(e,b),await _(c,n,90,`search`,[`Are you still teaching beginners?`,`I am. Who's this?`]),await v((await i.open(c,await f(n),`Was that you playing the cello?`)).chatId,140);let[x]=(await i.list(h)).filter(e=>e.state===`open`);await i.send(h,x.id,`I've got jazz or the cricket`)}e.post(`/api/dev/people`,async(e,t)=>{await a(e);let{city:n,count:r}=c.object({city:c.string().max(80),count:c.number().int().min(0).max(300)}).parse(e.body);return await l({testAccounts:!1}),await d(n,r),t.code(204).send()}),e.post(`/api/dev/test-data`,async(e,t)=>{if(h)throw new x(409,`loading`,`Test data is already loading.`);h=!0;try{await g()}finally{h=!1}return t.code(204).send()}),e.post(`/api/dev/sign-in`,async(e,n)=>{let{phone:r}=c.object({phone:c.enum(p.map(e=>e.phone))}).parse(e.body),[i]=await t`select 1 from identity.accounts where phone_hmac = ${N(`phone`,r)}`;if(!i)throw new x(409,`no_test_data`,`Load the test data first.`);return o(n,await F(t,r)).code(204).send()}),e.post(`/api/dev/verify`,async(e,n)=>(await k(t,await a(e),c.object({approve:c.boolean()}).parse(e.body).approve),n.code(204).send())),e.post(`/api/dev/request`,async(e,n)=>{let r=await a(e),{from:o}=c.object({from:c.enum([`nearby`,`search`])}).parse(e.body),[s]=await t`
+      select a.id from identity.accounts a join identity.aliases al on al.account_id = a.id
+      where a.is_fake and not exists (
+        select 1 from chat.members x join chat.members y on y.chat_id = x.chat_id
+        where x.alias_id = al.id and y.alias_id = ${(await R(t,r)).id})
+      order by random() limit 1`;if(!s)throw new x(409,`no_fakes`,`Add some fake users first.`);return o===`nearby`?await i.open(s.id,await f(r),Y(He)):await i.openFromSearch(s.id,await f(r),Y(He)),n.code(204).send()});let _=()=>new Promise(e=>setTimeout(e,1500).unref());async function y(e,n){let[r]=await t`select 1 from identity.accounts where id = ${n} and is_fake`;r&&(await _(),await i.answer(n,e,`accept`).catch(e=>{if(!(e instanceof x&&e.code===`not_yours`))throw e}),await _(),await i.send(n,e,Y(Ue)))}i.onDelivered=(e,t)=>{h||y(e,t).catch(e=>{e instanceof x||console.error(e)})},i.onOffered=(e,n)=>{h||(async()=>{let[r]=await t`select 1 from identity.accounts where id = ${n} and is_fake`;r&&(await _(),await i.swap(n,e))})().catch(e=>{e instanceof x||console.error(e)})}}var qe=class{#e=/* @__PURE__ */ new Map;add(e,t){let n=this.#e.get(e)??/* @__PURE__ */ new Set;return this.#e.set(e,n.add(t)),()=>{n.delete(t),n.size===0&&this.#e.get(e)===n&&this.#e.delete(e)}}send(e,t){let n=JSON.stringify(t);for(let t of this.#e.get(e)??[])t.send(n)}disconnect(e){for(let t of this.#e.get(e)??[])t.close()}},Je=class{#e;#t;#n;constructor(e,t,n){this.#e=e,this.#t=t,this.#n=n}async create(e,t,r){let i=P(t);w(r);let a=N(`phone`,i),[o]=await this.#e`
+      select a.id as account_id, al.id as profile_alias_id
+      from identity.accounts a
+      left join identity.aliases al on al.account_id = a.id and al.kind = 'profile'
+      where a.phone_hmac = ${a}`;if(o?.account_id===e)throw new x(422,`self_invite`,`That's your own phone number.`);return o?.profile_alias_id?{status:`opened`,...await this.#n.openFromSearch(e,o.profile_alias_id,r)}:this.#e.begin(async t=>{let[i]=await t`
+        select i.id, i.token, al.name as alias_name
+        from identity.invites i
+        join identity.aliases al on al.id = i.sender_alias_id
+        where i.sender_account_id = ${e}
+          and i.recipient_phone_hmac = ${a}
+          and i.claimed_at is null
+        limit 1`;if(i)return await t`update identity.invites set opening_text = ${r} where id = ${i.id}`,{status:`invited`,token:i.token,senderName:i.alias_name};if(!await S(t,e,`opening:search`,b.searchRequestsPerDay,24))throw new x(429,`too_many_openings`,`You've reached today's limit for messaging new people. Try again tomorrow.`);let o=await B(t,e),s=n(9).toString(`base64url`);return await t`
+        insert into identity.invites (token, sender_account_id, sender_alias_id, recipient_phone_hmac, opening_text)
+        values (${s}, ${e}, ${o.id}, ${a}, ${r})`,{status:`invited`,token:s,senderName:o.name}})}async preview(e){let[t]=await this.#e`
+      select al.name as alias_name, i.claimed_at is not null as claimed
+      from identity.invites i
+      join identity.aliases al on al.id = i.sender_alias_id
+      where i.token = ${e}`;return{exists:!!t,claimed:!!t?.claimed,senderName:t?.alias_name??null}}async claimForAccount(e){let t=await this.#e.begin(async t=>{let[n]=await t`
+        select a.phone_hmac, al.id as profile_alias_id
+        from identity.accounts a
+        left join identity.aliases al on al.account_id = a.id and al.kind = 'profile'
+        where a.id = ${e}`;if(!n?.profile_alias_id)return[];let r=await t`
+        select i.*, al.name as sender_alias_name
+        from identity.invites i
+        join identity.aliases al on al.id = i.sender_alias_id
+        where i.recipient_phone_hmac = ${n.phone_hmac}
+          and i.claimed_at is null
+          and i.sender_account_id <> ${e}
+        for update of i skip locked`,i=[];for(let a of r){let r=await this.#r(t,a,e,n.profile_alias_id);i.push({senderAccountId:a.sender_account_id,blocked:r.blocked})}return i});if(t.length>0){t.some(e=>!e.blocked)&&this.#t.send(e,{type:`chats`});for(let e of t)this.#t.send(e.senderAccountId,{type:`chats`})}}async claimByToken(e,t){let n=await this.#e.begin(async n=>{let[r]=await n`
+        select id from identity.aliases where account_id = ${e} and kind = 'profile'`;if(!r)throw new x(403,`not_ready`,`Finish setting up your profile first.`);let[i]=await n`
+        select i.*, al.name as sender_alias_name
+        from identity.invites i
+        join identity.aliases al on al.id = i.sender_alias_id
+        where i.token = ${t}
+        for update of i`;if(!i)throw new x(404,`invite_gone`,`This invite link isn't active or couldn't be found.`);if(i.sender_account_id===e)return{self:!0,chatId:null,notifySender:null};if(i.claimed_by_account_id===e&&i.claimed_chat_id)return{self:!1,chatId:i.claimed_chat_id,notifySender:null};if(i.claimed_at)throw new x(404,`invite_gone`,`This invite link has already been opened.`);let a=await this.#r(n,i,e,r.id);return{self:!1,chatId:a.chatId,notifySender:i.sender_account_id,notifyRecipient:!a.blocked}});return n.notifySender&&this.#t.send(n.notifySender,{type:`chats`}),`notifyRecipient`in n&&n.notifyRecipient&&this.#t.send(e,{type:`chats`}),{self:n.self,chatId:n.chatId}}async#r(e,t,n,r){let[i]=await e`
+      select 1 from identity.blocks
+      where (blocker_id = ${t.sender_account_id} and blocked_id = ${n})
+         or (blocker_id = ${n} and blocked_id = ${t.sender_account_id})
+      limit 1`,a=!!i,o=`search:${N(`pair`,`${t.sender_account_id}:${r}`).toString(`base64url`)}`,s=[o,`${o}:b`],[c]=await e`
+      select id from chat.chats where pair_key = any(${s}) order by created_at limit 1`,l=c?.id;if(!l){let[n]=await e`
+        insert into chat.chats (pair_key, kind, last_seq)
+        values (${s[+!!a]}, 'search', 1)
+        on conflict (pair_key) do nothing returning id`;if(l=n?.id)await e`
+          insert into chat.members (chat_id, alias_id, display_name, is_sender, hidden) values
+            (${l}, ${t.sender_alias_id}, ${t.sender_alias_name}, true, false),
+            (${l}, ${r}, ${null}, false, ${a})`,await e`
+          insert into chat.messages (chat_id, alias_id, seq, body, withheld)
+          values (${l}, ${t.sender_alias_id}, 1, ${t.opening_text}, ${a})`;else{let[t]=await e`
+          select id from chat.chats where pair_key = any(${s}) order by created_at limit 1`;l=t.id}}return await e`
+      update identity.invites
+      set claimed_by_account_id = ${n}, claimed_chat_id = ${l}, claimed_at = now()
+      where id = ${t.id}`,{chatId:l,blocked:a}}};const X=`tg_session`,Z=e=>c.string().trim().min(1).max(e),Q=c.object({id:c.uuid()}),Ye=c.object({reason:c.enum(Object.keys(f)),note:c.string().trim().max(500).default(``)});function Xe(e,t){if(v.webOrigin&&e===v.webOrigin)return!0;try{let n=new URL(e).host,r=t.headers[`x-forwarded-host`]??t.headers.host,i=Array.isArray(r)?r[0]:r;if(i&&(n===i||n.endsWith(`.deployinn.com`)&&n.replace(`.deployinn.com`,`-api.deployinn.com`)===i))return!0}catch{return!1}return v.devTools&&/^http:\/\/([a-z0-9-]+\.)?localhost(:\d+)?$/.test(e)}async function Ze(e,t){let r=s({bodyLimit:32768,trustProxy:!0}),i=new qe,l=new Be(e,i),u=new Je(e,i,l);await r.register(a),await r.register(o,{options:{maxPayload:1024}}),r.setErrorHandler((e,t,n)=>{if(e instanceof x)return n.code(e.status).send({error:e.code,message:e.message});if(e instanceof c.ZodError)return n.code(422).send({error:`invalid`,message:`Something in that request wasn't valid.`});let r=e.statusCode;return r&&r<500?n.code(r).send({error:`invalid`,message:`That request wasn't valid.`}):(console.error(e),n.code(500).send({error:`server`,message:`Something went wrong on our side. Try again.`}))}),r.addHook(`onRequest`,async e=>{let t=e.headers.origin;if((e.method!==`GET`||e.headers.upgrade!==void 0)&&t!==void 0&&!Xe(t,e))throw new x(403,`origin`,`That request came from another site.`)}),r.addHook(`onSend`,async(e,t)=>{t.header(`cache-control`,`no-store`)});function d(e){let t=e.cookies[X];if(t)return t;let n=e.headers.authorization;if(n?.startsWith(`Bearer `))return n.slice(7).trim()||void 0}async function f(t,n){let r=t.cookies[X],i=d(t),a=await ge(e,i);if(!a)throw new x(401,`signed_out`,`Sign in to continue.`);return!r&&i&&n&&m(n,i),a}let p={path:`/`,httpOnly:!0,sameSite:`lax`,secure:v.production},m=(e,t)=>e.setCookie(X,t,{...p,maxAge:b.sessionDays*86400}),h=/* @__PURE__ */ new Map;function g(e){let t=Date.now()-36e5,n=(h.get(e)??[]).filter(e=>e>t);if(n.length>=b.codesPerHourPerIp)throw new x(429,`too_many_codes`,`That's too many codes. Try again in an hour.`);h.set(e,[...n,Date.now()])}r.post(`/api/login/code`,async(n,r)=>{let i=P(c.object({phone:c.string().max(40)}).parse(n.body).phone);if(!v.production&&(t.skipLoginCode??v.skipLoginCode)){let t=await F(e,i);return m(r,t).send({signedIn:!0,deviceToken:t})}return g(n.ip),t.sendCode(i,await me(e,i)),{signedIn:!1}}),r.post(`/api/login/verify`,async(t,n)=>{let r=c.object({phone:c.string().max(40),code:c.string().trim().max(12)}).parse(t.body),i=await he(e,P(r.phone),r.code),a=await ge(e,i);return a&&await u.claimForAccount(a),m(n,i).send({deviceToken:i})}),r.post(`/api/session/device`,async(t,n)=>{let r=await f(t,n),i=d(t);if(i)return m(n,i),{deviceToken:i};let a=await I(e,r);return m(n,a),{deviceToken:a}}),r.post(`/api/logout`,async(t,n)=>{let r=await f(t),a=t.cookies[X],o=d(t);return a&&await _e(e,a),o&&o!==a&&await _e(e,o),i.disconnect(r),n.clearCookie(X,p).code(204).send()}),r.get(`/`,async()=>({ok:!0})),r.get(`/api/health`,async()=>({ok:!0})),r.get(`/api/me`,async(t,n)=>L(e,await f(t,n))),r.delete(`/api/account`,async(t,n)=>{let r=await f(t,n),a=await e.begin(async e=>{let t=(await e`select id from identity.aliases where account_id = ${r}`).map(e=>e.id),n=t.length===0?[]:await e`
+        select distinct m.chat_id as "chatId", oa.account_id as "otherAccount"
+        from chat.members m
+        join chat.members m2 on m2.chat_id = m.chat_id and m2.alias_id <> m.alias_id
+        join identity.aliases oa on oa.id = m2.alias_id
+        where m.alias_id = any(${t})`,i=[...new Set(n.map(e=>e.chatId))];t.length>0&&await e`delete from chat.reports where reporter_alias_id = any(${t}) or reported_alias_id = any(${t})`,i.length>0&&await e`delete from chat.chats where id = any(${i})`;let[a]=await e`select phone_hmac from identity.accounts where id = ${r}`;return a&&(await e`delete from identity.login_codes where phone_hmac = ${a.phone_hmac}`,await e`delete from identity.invites where recipient_phone_hmac = ${a.phone_hmac}`),await e`delete from identity.accounts where id = ${r}`,n});for(let{chatId:e,otherAccount:t}of a)i.send(t,{type:`removed`,chatId:e});return i.disconnect(r),n.clearCookie(X,p).code(204).send()}),r.get(`/api/location/detect`,async e=>(await f(e),pe(e.ip,e.headers))),r.post(`/api/me/age`,async t=>{let n=await f(t);return await ye(e,n,c.object({birthDate:c.string().max(10),acceptTerms:c.literal(!0)}).parse(t.body).birthDate),L(e,n)}),r.post(`/api/me/username/shuffle`,async t=>({candidate:await be(e,await f(t))})),r.post(`/api/me/username`,async t=>{let n=await f(t);return await xe(e,n),L(e,n)});for(let t of[`POST`,`PUT`])r.route({method:t,url:`/api/me/city`,handler:async t=>{let n=await f(t),{city:r}=c.object({city:c.string().max(80)}).parse(t.body);return await Ce(e,n,r),L(e,n)}});r.put(`/api/me/status`,async t=>{let n=await f(t);return await G(e,n,c.object({text:c.string().max(80)}).parse(t.body).text),L(e,n)}),r.get(`/api/handles/check`,async t=>{let n=await f(t),{handle:r}=c.object({handle:c.string().max(34)}).parse(t.query);return oe(e,n,r)}),r.post(`/api/me/name`,async t=>{let n=await f(t);return await Se(e,n,c.object({name:c.string().max(80),username:c.string().max(34).optional(),about:c.string().max(60).default(``),searchable:c.boolean().default(!0),city:c.string().max(80).nullable().optional()}).parse(t.body)),await u.claimForAccount(n),L(e,n)}),r.post(`/api/me/verify`,async t=>{let n=await f(t);await R(e,n);let{name:r,...i}=c.object({name:c.string().max(80),about:c.string().max(60).default(``),searchable:c.boolean().default(!0)}).parse(t.body);return await O(e,n,r,i),await k(e,n,!0),L(e,n)}),r.put(`/api/me/profile`,async t=>{let n=await f(t);return await j(e,n,c.object({name:c.string().max(80).optional(),handle:c.string().max(34).optional(),about:c.string().max(60),searchable:c.boolean(),showDistance:c.boolean()}).parse(t.body)),L(e,n)}),r.put(`/api/me/photo`,{bodyLimit:8e4},async t=>{let n=await f(t);return await ue(e,n,c.object({jpeg:c.base64().min(8).nullable()}).parse(t.body).jpeg),L(e,n)}),r.post(`/api/nearby`,async t=>Ae(e,await f(t))),r.post(`/api/nearby/:id/chat`,async e=>{let t=await f(e);return l.open(t,Q.parse(e.params).id,c.object({text:Z(280)}).parse(e.body).text)}),r.post(`/api/search`,async t=>Ne(e,await f(t),c.object({name:c.string().max(80)}).parse(t.body).name)),r.post(`/api/contacts/match`,async t=>{let n=await f(t),{phones:r}=c.object({phones:c.array(c.string().max(40)).max(100)}).parse(t.body);return{people:await Fe(e,n,r)}}),r.post(`/api/contacts/invite`,async e=>{let t=await f(e),n=c.object({phone:c.string().max(40),text:Z(280)}).parse(e.body);return u.create(t,n.phone,n.text)}),r.get(`/api/invites/:token`,async e=>{let{token:t}=c.object({token:c.string().trim().min(4).max(64)}).parse(e.params);return u.preview(t)}),r.post(`/api/invites/:token/claim`,async e=>{let t=await f(e),{token:n}=c.object({token:c.string().trim().min(4).max(64)}).parse(e.params);return u.claimByToken(t,n)}),r.get(`/api/to/:id`,async t=>{let n=await f(t),{id:r}=c.object({id:c.string().trim().min(1).max(64)}).parse(t.params);return Ie(e,n,r)}),r.post(`/api/people/:id/chat`,async e=>{let t=await f(e);return l.openFromSearch(t,Q.parse(e.params).id,c.object({text:Z(280)}).parse(e.body).text)});for(let e of[`nearby`,`people`])r.post(`/api/${e}/:id/block`,async(t,n)=>(await l.blockFound(await f(t),e,Q.parse(t.params).id),n.code(204).send())),r.post(`/api/${e}/:id/report`,async(t,n)=>{let{reason:r,note:i}=Ye.parse(t.body);return await l.reportFound(await f(t),e,Q.parse(t.params).id,r,i),n.code(204).send()});r.get(`/api/chats`,async e=>l.list(await f(e))),r.get(`/api/chats/:id/messages`,async e=>l.messages(await f(e),Q.parse(e.params).id)),r.post(`/api/chats/:id/messages`,async e=>{let t=await f(e);return l.send(t,Q.parse(e.params).id,c.object({text:Z(2e3)}).parse(e.body).text)}),r.post(`/api/chats/:id/read`,async(e,t)=>(await l.markRead(await f(e),Q.parse(e.params).id),t.code(204).send())),r.post(`/api/chats/:id/answer`,async(e,t)=>{let{answer:n}=c.object({answer:c.enum([`accept`,`ignore`])}).parse(e.body);return await l.answer(await f(e),Q.parse(e.params).id,n),t.code(204).send()});for(let[e,t,n]of[[`POST`,`reveal`,l.reveal],[`POST`,`swap`,l.swap],[`POST`,`offer`,l.offer],[`DELETE`,`offer`,l.withdrawOffer]])r.route({method:e,url:`/api/chats/:id/${t}`,handler:async(e,t)=>(await n.call(l,await f(e),Q.parse(e.params).id),t.code(204).send())});r.delete(`/api/chats/:id`,async(e,t)=>(await l.remove(await f(e),Q.parse(e.params).id),t.code(204).send())),r.post(`/api/chats/:id/block`,async(e,t)=>(await l.blockFromChat(await f(e),Q.parse(e.params).id),t.code(204).send())),r.post(`/api/chats/:id/report`,async(e,t)=>{let{reason:n,note:r}=Ye.parse(e.body);return await l.reportFromChat(await f(e),Q.parse(e.params).id,n,r),t.code(204).send()});let _=/* @__PURE__ */ new Map;r.post(`/api/live/ticket`,async e=>{let t=await f(e),r=Date.now();if(_.size>1e3)for(let[e,t]of _)t.expiresAt<=r&&_.delete(e);let i=n(24).toString(`base64url`);return _.set(i,{accountId:t,expiresAt:r+3e4}),{ticket:i}});let y=/* @__PURE__ */ new WeakMap;return r.get(`/api/live`,{websocket:!0,preValidation:async e=>{let t=e.query?.ticket;if(t){let n=_.get(t);if(_.delete(t),!n||n.expiresAt<=Date.now())throw new x(401,`signed_out`,`Sign in to continue.`);y.set(e,n.accountId)}else y.set(e,await f(e))}},(e,t)=>{let n=i.add(y.get(t),e),r=setInterval(()=>e.ping(),3e4);e.on(`close`,()=>{clearInterval(r),n()}),e.on(`error`,()=>e.close())}),(t.devTools??v.devTools)&&Ke(r,e,l,f,m),r}function Qe(e){return d(e,{onnotice:()=>{}})}const $e=new URL(`../migrations/`,import.meta.url);async function et(e){await e`create table if not exists public.migrations (name text primary key, at timestamptz default now())`;let t=new Set((await e`select name from public.migrations`).map(e=>e.name));for(let n of(await u($e)).filter(e=>e.endsWith(`.sql`)).sort()){if(t.has(n))continue;let r=await l(new URL(n,$e),`utf8`);await e.begin(async e=>{await e.unsafe(r),await e`insert into public.migrations (name) values (${n})`})}}if(v.production&&!v.devTools)throw Error(`There is no SMS provider yet, so this can't run in production. See docs/spec.md.`);const $=Qe(v.databaseUrl);await et($);const tt=await Ze($,{sendCode:(e,t)=>{Ge(t),console.log(`Login code for ${e}: ${t}`)}}),nt=process.env.HOST??`0.0.0.0`;await tt.listen({port:v.port,host:nt}),console.log(`Server ready on http://${nt}:${v.port}${v.devTools?` (developer tools on)`:``}`),console.log(`The nearby list opens with ${b.crowdMinimum} other people around.`),v.skipLoginCode&&console.log(`Login codes are off: any phone number signs straight in.`);for(let e of[`SIGINT`,`SIGTERM`])process.once(e,async()=>{await tt.close(),await $.end(),process.exit(0)});export{};
