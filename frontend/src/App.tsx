@@ -3,7 +3,6 @@ import type { Chat, DistanceBand, Me, SearchResult } from "./shared.ts";
 import { Admin } from "./Admin.tsx";
 import { api, connect, explain, Failure, subscribe } from "./api.ts";
 import { ChatList, ChatView } from "./Chats.tsx";
-import { Dev } from "./Dev.tsx";
 import { detectCitySilently } from "./location.ts";
 import { AnonymousAvatar, ChatIcon, CloseIcon, CompassIcon, GearIcon, LogoMark, LogoutIcon, SearchIcon, ShieldIcon } from "./Identity.tsx";
 import { Avatar, Face, nameOf } from "./Face.tsx";
@@ -13,6 +12,7 @@ import { Age, NameSetup, Refused, SignIn } from "./SignUp.tsx";
 import { Dialog, Toast } from "./ui.tsx";
 import { Write } from "./Write.tsx";
 import { Settings } from "./You.tsx";
+
 function useHash(): [string, string | null] {
   const read = () => location.hash.split("/").slice(1);
   const [parts, setParts] = useState(read);
@@ -23,8 +23,11 @@ function useHash(): [string, string | null] {
   }, []);
   return [parts[0] || "chats", parts[1] ?? null];
 }
+
 const bands: Record<DistanceBand, string> = { nearby: "Same city", area: "In your area", far: "Different city" };
+
 type Ready = Extract<Me, { stage: "ready" }>;
+
 /**
  * Telegram Web style shell: one left column (hamburger + search header above
  * the current pane, chats by default) and the conversation on the right.
@@ -67,10 +70,13 @@ function Shell({ me, chats, tab, chatId, chat, unread, refresh, goToChat, loadCh
     addEventListener("pointerup", up);
   };
   useEffect(() => { localStorage.setItem("tg-side-width", String(sideWidth)); }, [sideWidth]);
+
   const q = query.trim().toLowerCase();
   const matchedChats = q && chats
     ? chats.filter((c) => nameOf(c).toLowerCase().includes(q) || c.lastText.toLowerCase().includes(q)).slice(0, 8)
     : [];
+
+  // People search is debounced and rate-limited server-side, so only ask from 2 chars.
   useEffect(() => {
     const turn = ++searchTurn.current;
     if (q.length < 2) { setPeople(null); setSearching(false); return; }
@@ -83,18 +89,22 @@ function Shell({ me, chats, tab, chatId, chat, unread, refresh, goToChat, loadCh
     }, 300);
     return () => clearTimeout(timer);
   }, [query, q.length]);
+
   useEffect(() => {
     if (!popup) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setPopup(false); };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
   }, [popup]);
+
+  // Local notification for incoming messages while the tab is hidden (Settings → Notifications).
   useEffect(() => subscribe((event) => {
     if (event.type !== "message" || event.message.mine || !document.hidden) return;
     if (localStorage.getItem("tg-notifications") !== "on") return;
     if (!("Notification" in window) || Notification.permission !== "granted") return;
     try { new Notification("Touch Grass", { body: "You have a new message" }); } catch { /* unsupported */ }
   }), []);
+
   const closeSearch = () => { setQuery(""); setPopup(false); setPeople(null); };
   const go = (hash: string) => { closeSearch(); location.hash = hash; };
   const tabs = [
@@ -108,6 +118,7 @@ function Shell({ me, chats, tab, chatId, chat, unread, refresh, goToChat, loadCh
   const settingsOpen = tab === "settings" || tab === "you";
   const adminOpen = tab === "admin";
   const detailPaneOpen = settingsOpen || adminOpen;
+
   return (
     <main className={`app${chatId ? " in-chat" : ""}${detailPaneOpen ? " settings-open" : ""}`} style={{ "--side-w": `${sideWidth}px` } as React.CSSProperties}>
       <nav className="dock" aria-label="Main menu">
@@ -148,6 +159,8 @@ function Shell({ me, chats, tab, chatId, chat, unread, refresh, goToChat, loadCh
             )}
           </div>
         </header>
+
+
         {popup && q && (
           <>
             <button type="button" className="search-catcher" aria-label="Close search results" onClick={() => setPopup(false)} />
@@ -193,11 +206,13 @@ function Shell({ me, chats, tab, chatId, chat, unread, refresh, goToChat, loadCh
             </div>
           </>
         )}
+
         {detailPaneOpen ? <ChatList chats={chats} currentId={chatId} />
           : tab === "search" ? <Search linkId={me.linkId} goToChat={goToChat} />
           : tab === "nearby" || tab === "to" ? <Nearby me={me} onMe={onMe} refresh={refresh} goToChat={goToChat} />
           : <ChatList chats={chats} currentId={chatId} />}
       </div>
+
       <div className={resizing ? "resize-handle active" : "resize-handle"} role="separator" aria-orientation="vertical"
         aria-label="Resize sidebar" aria-valuenow={sideWidth} aria-valuemin={280} aria-valuemax={520} tabIndex={0}
         title="Drag to resize · double-click to reset"
@@ -220,6 +235,8 @@ function Shell({ me, chats, tab, chatId, chat, unread, refresh, goToChat, loadCh
             </div>
           )}
       </div>
+
+
       {confirmOut && (
         <Dialog title="Sign out?" onClose={() => setConfirmOut(false)}>
           <p>You'll need a new code to sign back in. Your chats stay as they are.</p>
@@ -242,7 +259,10 @@ function Shell({ me, chats, tab, chatId, chat, unread, refresh, goToChat, loadCh
     </main>
   );
 }
+
+
 type Session = { state: "loading" } | { state: "out" } | { state: "failed"; why: string } | { state: "in"; me: Me };
+
 export function App() {
   const [session, setSession] = useState<Session>({ state: "loading" });
   const [chats, setChats] = useState<Chat[] | null>(null);
@@ -250,19 +270,23 @@ export function App() {
   const [toast, setToast] = useState<{ text: string } | null>(null);
   const [tab, subId] = useHash();
   const citySynced = useRef(false);
+
   const setMe = useCallback((me: Me) => setSession({ state: "in", me }), []);
   const loadMe = useCallback(() => {
     api.me().then(setMe, (e) =>
       setSession(e instanceof Failure && e.status === 401 ? { state: "out" } : { state: "failed", why: explain(e) }));
   }, [setMe]);
   useEffect(loadMe, [loadMe]);
+
   const latest = useRef(0);
   const loadChats = useCallback(() => {
+    // Replies can arrive out of order, and only the newest one counts.
     const turn = ++latest.current;
     api.chats().then((c) => { if (turn === latest.current) setChats(c); }, (e) => {
       if (e instanceof Failure && e.status === 401) setSession({ state: "out" });
     });
   }, []);
+
   const ready = session.state === "in" && session.me.stage === "ready";
   useEffect(() => {
     if (session.state === "in") void api.ensureDeviceToken().catch(() => {});
@@ -274,6 +298,8 @@ export function App() {
     const disconnect = connect();
     return () => { unsubscribe(); disconnect(); };
   }, [ready, loadChats]);
+
+  // Silently fill in city from IP if server headers were masked on sign-up.
   useEffect(() => {
     if (session.state !== "in" || session.me.stage !== "ready") return;
     if (session.me.city !== "Nearby" || citySynced.current) return;
@@ -282,11 +308,13 @@ export function App() {
       if (city) return api.setCity(city).then(setMe);
     }).catch(() => {});
   }, [session, setMe]);
+
   useEffect(() => {
     if (!toast) return;
     const timer = setTimeout(() => setToast(null), 4000);
     return () => clearTimeout(timer);
   }, [toast]);
+
   const showToast = useCallback((text: string) => setToast({ text }), []);
   const logOut = () => {
     api.logOut().then(() => {
@@ -298,6 +326,7 @@ export function App() {
   };
   const unread = chats?.filter((c) => c.unread > 0).length ?? 0;
   useEffect(() => { document.title = unread ? `(${unread}) Touch Grass` : "Touch Grass"; }, [unread]);
+
   function screen() {
     if (session.state === "loading") return <main className="empty placeholder"><LogoMark size={56} /><p>Loading…</p></main>;
     if (session.state === "out") return <SignIn onDone={loadMe} />;
@@ -308,6 +337,7 @@ export function App() {
     if (me.stage === "age") return <Age onMe={setMe} />;
     if (me.stage === "refused") return <Refused onLogOut={logOut} />;
     if (me.stage === "name") return <NameSetup onMe={setMe} />;
+
     const chatId = tab === "chats" ? subId : null;
     const toLinkId = tab === "to" ? subId : null;
     const inviteToken = tab === "i" ? subId : null;
@@ -320,14 +350,13 @@ export function App() {
       />
     );
   }
+
   const stopToken = tab === "stop" ? subId : null;
-  const devTools = session.state === "in" ? session.me.devTools : import.meta.env.DEV || location.hostname.endsWith(".deployinn.com");
   return (
     <Toast value={showToast}>
       {screen()}
       {stopToken && <StopNudgesDialog token={stopToken} onClose={() => { location.hash = ""; }} />}
       <div className="toast" role="status">{toast && <span>{toast.text}</span>}</div>
-      {devTools && <Dev />}
     </Toast>
   );
 }
