@@ -1,5 +1,4 @@
 import type { ApiError, Chat, Me, Message, Nearby, ReportReason, SearchResult, SearchResults, ServerEvent } from "./shared.ts";
-
 /** A failure with a message that can be shown as it is. */
 export class Failure extends Error {
   status: number;
@@ -8,9 +7,7 @@ export class Failure extends Error {
     this.status = status;
   }
 }
-
 const DEVICE_TOKEN_KEY = "tg_device_token";
-
 function readDeviceToken(): string | null {
   try {
     return localStorage.getItem(DEVICE_TOKEN_KEY);
@@ -18,16 +15,13 @@ function readDeviceToken(): string | null {
     return null;
   }
 }
-
 function writeDeviceToken(token: string | null): void {
   try {
     if (token) localStorage.setItem(DEVICE_TOKEN_KEY, token);
     else localStorage.removeItem(DEVICE_TOKEN_KEY);
   } catch {
-    // Ignore storage quota or restricted browsing mode errors.
   }
 }
-
 async function call<T>(method: string, path: string, body?: object): Promise<T> {
   const token = readDeviceToken();
   const headers: Record<string, string> = {};
@@ -48,12 +42,9 @@ async function call<T>(method: string, path: string, body?: object): Promise<T> 
   const error = (await res.json().catch(() => null)) as ApiError | null;
   throw new Failure(res.status, error?.message ?? "Something went wrong on our side. Try again.");
 }
-
 const post = <T = void>(path: string, body?: object) => call<T>("POST", path, body);
-
 /** Someone in the nearby list, someone found by real name, or the person behind a chat. */
 export type Target = { kind: "nearby" | "people" | "chats"; id: string; name: string };
-
 export const api = {
   me: () => call<Me>("GET", "/me"),
   /** Signs in straight away when the server has login codes turned off for testing. */
@@ -78,6 +69,13 @@ export const api = {
       writeDeviceToken(null);
     }
   },
+  deleteAccount: async () => {
+    try {
+      await call<void>("DELETE", "/account");
+    } finally {
+      writeDeviceToken(null);
+    }
+  },
   declareAge: (birthDate: string) => post<Me>("/me/age", { birthDate, acceptTerms: true }),
   detectCity: () => call<{ city: string | null; source: string }>("GET", "/location/detect"),
   setCity: (city: string) => call<Me>("PUT", "/me/city", { city }),
@@ -92,6 +90,10 @@ export const api = {
   setPhoto: (jpeg: string | null) => call<Me>("PUT", "/me/photo", { jpeg }),
   search: (name: string) => post<SearchResults>("/search", { name }),
   matchContacts: (phones: string[]) => post<{ people: SearchResult[] }>("/contacts/match", { phones }),
+  invitePhone: (phone: string, text: string) =>
+    post<{ status: "opened"; chatId: string; sent: boolean } | { status: "invited"; token: string; senderName: string }>("/contacts/invite", { phone, text }),
+  previewInvite: (token: string) => call<{ exists: boolean; claimed: boolean; senderName: string | null }>("GET", `/invites/${encodeURIComponent(token)}`),
+  claimInvite: (token: string) => post<{ self: boolean; chatId: string | null }>(`/invites/${encodeURIComponent(token)}/claim`),
   byLink: (id: string) => call<{ person: SearchResult | null; isSelf: boolean }>("GET", `/to/${encodeURIComponent(id)}`),
   open: (t: Target, text: string) => post<{ chatId: string; sent: boolean }>(`/${t.kind}/${t.id}/chat`, { text }),
   chat: (id: string, step: "reveal" | "swap" | "offer") => post(`/chats/${id}/${step}`),
@@ -113,16 +115,13 @@ export const api = {
     verify: (approve: boolean) => post("/dev/verify", { approve }),
   },
 };
-
 export const explain = (error: unknown) => (error instanceof Failure ? error.message : "Something went wrong. Try again.");
-
 type Listener = (event: ServerEvent | { type: "connected" }) => void;
 const listeners = new Set<Listener>();
 export function subscribe(listener: Listener): () => void {
   listeners.add(listener);
   return () => void listeners.delete(listener);
 }
-
 function liveHost(): string {
   const custom = import.meta.env.VITE_WS_HOST as string | undefined;
   if (custom) return custom;
@@ -131,7 +130,6 @@ function liveHost(): string {
   }
   return location.host;
 }
-
 /** Keeps a live connection open. "connected" means anything could have been missed, so reload. */
 export function connect(): () => void {
   let socket: WebSocket | undefined;
@@ -141,7 +139,6 @@ export function connect(): () => void {
   const tell = (event: Parameters<Listener>[0]) => listeners.forEach((l) => l(event));
   const proto = location.protocol === "https:" ? "wss" : "ws";
   const host = liveHost();
-
   const start = async () => {
     try {
       let url = `${proto}://${host}/api/live`;
@@ -168,8 +165,6 @@ export function connect(): () => void {
       wait = Math.min(wait * 2, 10_000);
     }
   };
-
-  // Fallback poll only when WebSocket isn't open (e.g. restrictive network).
   const fallback = setInterval(() => {
     if (!document.hidden && socket?.readyState !== WebSocket.OPEN) tell({ type: "connected" });
   }, 4_000);
@@ -178,7 +173,6 @@ export function connect(): () => void {
   };
   document.addEventListener("visibilitychange", onShow);
   void start();
-
   return () => {
     stopped = true;
     clearTimeout(retry);
