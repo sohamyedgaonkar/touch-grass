@@ -2,8 +2,10 @@ import { createContext, useContext, useEffect, useRef, useState, type FormEvent,
 import { REPORT_REASONS, type ReportReason } from "./shared.ts";
 import { api, explain, type Target } from "./api.ts";
 import { CloseIcon } from "./Identity.tsx";
+
 export const Toast = createContext<(text: string) => void>(() => {});
 export const useToast = () => useContext(Toast);
+
 /** Runs one action at a time and keeps its error for showing next to the control. */
 export function useAction() {
   const [busy, setBusy] = useState(false);
@@ -25,7 +27,9 @@ export function useAction() {
   }
   return { busy, error, run };
 }
+
 export const Problem = ({ text }: { text: string | null }) => (text ? <p className="problem" role="alert">{text}</p> : null);
+
 export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -46,6 +50,7 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
     </dialog>
   );
 }
+
 /** Report and block. `doing` picks which one is open. */
 export function Safety({ target, doing, onClose, onBlocked }: {
   target: Target; doing: "report" | "block"; onClose: () => void; onBlocked: () => void;
@@ -55,6 +60,7 @@ export function Safety({ target, doing, onClose, onBlocked }: {
   const [reason, setReason] = useState<ReportReason | null>(null);
   const [note, setNote] = useState("");
   const [alsoBlock, setAlsoBlock] = useState(true);
+
   if (doing === "block") {
     return (
       <Dialog title={`Block ${target.name}?`} onClose={onClose}>
@@ -109,6 +115,7 @@ export function Safety({ target, doing, onClose, onBlocked }: {
     </Dialog>
   );
 }
+
 export function when(iso: string): string {
   const date = new Date(iso);
   const sameDay = date.toDateString() === new Date().toDateString();

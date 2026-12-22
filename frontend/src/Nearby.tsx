@@ -5,7 +5,9 @@ import { Face } from "./Face.tsx";
 import { AnonymousAvatar, LogoMark } from "./Identity.tsx";
 import { Problem, useAction } from "./ui.tsx";
 import { Write } from "./Write.tsx";
+
 type Ready = Extract<Me, { stage: "ready" }>;
+
 function Status({ me, onMe }: { me: Ready; onMe: (me: Me) => void }) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState("");
@@ -42,6 +44,7 @@ function Status({ me, onMe }: { me: Ready; onMe: (me: Me) => void }) {
     </form>
   );
 }
+
 export function Nearby({ me, onMe, refresh, goToChat }: {
   me: Ready; onMe: (me: Me) => void;
   /** Changes whenever the list should be fetched again. */
@@ -51,9 +54,11 @@ export function Nearby({ me, onMe, refresh, goToChat }: {
   const [error, setError] = useState<string | null>(null);
   const [again, setAgain] = useState(0);
   const [chosen, setChosen] = useState<NearbyPerson | null>(null);
+
   useEffect(() => {
     let current = true;
     const load = () => {
+      // Being listed depends on this call, so a hidden tab quietly drops out after a while.
       if (document.hidden) return;
       api.nearby().then(
         (l) => { if (current) { setList(l); setError(null); } },
@@ -69,6 +74,8 @@ export function Nearby({ me, onMe, refresh, goToChat }: {
       document.removeEventListener("visibilitychange", onShow);
     };
   }, [me.city, refresh, again]);
+
+
   return (
     <section className="pane nearby">
       <div className="pane-head">

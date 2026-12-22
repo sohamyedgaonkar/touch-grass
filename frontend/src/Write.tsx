@@ -3,6 +3,7 @@ import { OPENING_MAX } from "./shared.ts";
 import { api, type Target } from "./api.ts";
 import { AnonymousAvatar } from "./Identity.tsx";
 import { Dialog, Problem, Safety, useAction, useToast } from "./ui.tsx";
+
 /** Writing the one opening message, to someone nearby or someone found by name. */
 export function Write({ target, chatId, about, hint, onClose, onSent, onBlocked, goToChat }: {
   target: Target & { kind: "nearby" | "people" }; chatId: string | null; about: ReactNode; hint: string;

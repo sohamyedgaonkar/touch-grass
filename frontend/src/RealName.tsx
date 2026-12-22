@@ -4,8 +4,10 @@ import { api, Failure } from "./api.ts";
 import { Face, toSmallJpeg } from "./Face.tsx";
 import { PencilIcon } from "./Identity.tsx";
 import { Problem, useAction, useToast } from "./ui.tsx";
+
 const cleanHandleInput = (value: string) =>
   value.replace(/^@+/, "").replace(/[^a-zA-Z0-9._]/g, "").toLowerCase().slice(0, HANDLE_MAX);
+
 function FallbackProfile({ onMe }: { onMe: (me: Me) => void }) {
   const [name, setName] = useState("");
   const [username, setUsername] = useState("");
@@ -40,6 +42,7 @@ function FallbackProfile({ onMe }: { onMe: (me: Me) => void }) {
     </form>
   );
 }
+
 function Settings({ profile, onMe }: { profile: Extract<Profile, { state: "verified" }>; onMe: (me: Me) => void }) {
   const toast = useToast();
   const [name, setName] = useState(profile.name);
@@ -47,11 +50,13 @@ function Settings({ profile, onMe }: { profile: Extract<Profile, { state: "verif
   const [about, setAbout] = useState(profile.about);
   const [check, setCheck] = useState<{ forHandle: string; available: boolean; reason?: string } | null>(null);
   const { busy, error, run } = useAction();
+
   useEffect(() => {
     setName(profile.name);
     setHandle(profile.handle ?? "");
     setAbout(profile.about);
   }, [profile.name, profile.handle, profile.about]);
+
   useEffect(() => {
     const clean = handle.trim();
     if (clean.length < HANDLE_MIN || clean === (profile.handle ?? "")) {
@@ -67,6 +72,7 @@ function Settings({ profile, onMe }: { profile: Extract<Profile, { state: "verif
     }, 220);
     return () => { active = false; clearTimeout(timer); };
   }, [handle, profile.handle]);
+
   const save = (change: Partial<{ name: string; handle: string; about: string; searchable: boolean; showDistance: boolean }>, done: string) =>
     run(async () => {
       const nextHandle = (change.handle ?? handle).trim();
@@ -80,9 +86,11 @@ function Settings({ profile, onMe }: { profile: Extract<Profile, { state: "verif
       }));
       toast(done);
     });
+
   const handleChanged = handle.trim() !== (profile.handle ?? "");
   const changed = name.trim() !== profile.name || handleChanged || about.trim() !== profile.about;
   const currentCheck = check?.forHandle === handle ? check : null;
+
   return (
     <div className="real">
       <form onSubmit={(e) => { e.preventDefault(); void save({}, "Profile saved"); }}>
@@ -115,6 +123,7 @@ function Settings({ profile, onMe }: { profile: Extract<Profile, { state: "verif
     </div>
   );
 }
+
 /** Privacy switches, saved immediately through the same profile update. */
 export function PrivacyToggles({ profile, onMe }: { profile: Extract<Profile, { state: "verified" }>; onMe: (me: Me) => void }) {
   const toast = useToast();
@@ -147,8 +156,10 @@ export function PrivacyToggles({ profile, onMe }: { profile: Extract<Profile, { 
     </div>
   );
 }
+
 export const RealName = ({ profile, onMe }: { profile: Profile; onMe: (me: Me) => void }) =>
   profile.state === "verified" ? <Settings profile={profile} onMe={onMe} /> : <FallbackProfile onMe={onMe} />;
+
 /** Profile avatar with a hovering pencil. Click to change the photo, no separate button. */
 export function ProfilePhotoEditor({ profile, onMe, size = 68 }: {
   profile: Extract<Profile, { state: "verified" }>; onMe: (me: Me) => void; size?: number;

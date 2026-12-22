@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
+  DEFAULT_NUDGE_DELAY_SECONDS,
   DEFAULT_NUDGE_TEMPLATE,
   DEFAULT_OTP_TEMPLATE,
+  NUDGE_DELAY_MAX_SECONDS,
+  NUDGE_DELAY_MIN_SECONDS,
   NUDGE_TEMPLATE_MAX,
   OTP_TEMPLATE_MAX,
   type AdminChatMessage,
@@ -17,6 +20,7 @@ export function Admin({ me, onMe }: { me: Extract<Me, { stage: "ready" }>; onMe:
   const toast = useToast();
   const [section, setSection] = useState<"nudges" | "chats">("nudges");
   const [settings, setSettings] = useState<AdminSettings | null>(null);
+  const [delayDraft, setDelayDraft] = useState(String(DEFAULT_NUDGE_DELAY_SECONDS));
   const [nudgeDraft, setNudgeDraft] = useState(DEFAULT_NUDGE_TEMPLATE);
   const [otpDraft, setOtpDraft] = useState(DEFAULT_OTP_TEMPLATE);
   const [nudges, setNudges] = useState<AdminNudge[] | null>(null);
@@ -31,6 +35,7 @@ export function Admin({ me, onMe }: { me: Extract<Me, { stage: "ready" }>; onMe:
     void run(async () => {
       const [sRes, nRes, cRes] = await Promise.all([api.admin.settings(), api.admin.nudges(), api.admin.chats()]);
       setSettings(sRes);
+      setDelayDraft(String(sRes.nudgeDelaySeconds));
       setNudgeDraft(sRes.nudgeTemplate);
       setOtpDraft(sRes.otpTemplate);
       setNudges(nRes.nudges);
@@ -67,6 +72,33 @@ export function Admin({ me, onMe }: { me: Extract<Me, { stage: "ready" }>; onMe:
       const saved = await api.admin.saveSettings({ autoApproveNudges: next });
       setSettings(saved);
       toast(saved.autoApproveNudges ? "Auto-approve is on" : "Auto-approve is off");
+    });
+  };
+
+  const togglePaceNudges = () => {
+    if (!settings) return;
+    const next = !settings.paceNudges;
+    void run(async () => {
+      const saved = await api.admin.saveSettings({ paceNudges: next });
+      setSettings(saved);
+      toast(saved.paceNudges ? "Slow-send pacing is on" : "Slow-send pacing is off");
+    });
+  };
+
+  const parsedDelay = Number(delayDraft);
+  const delayValid =
+    delayDraft.trim() !== "" &&
+    Number.isInteger(parsedDelay) &&
+    parsedDelay >= NUDGE_DELAY_MIN_SECONDS &&
+    parsedDelay <= NUDGE_DELAY_MAX_SECONDS;
+
+  const saveDelay = () => {
+    if (!delayValid) return;
+    void run(async () => {
+      const saved = await api.admin.saveSettings({ nudgeDelaySeconds: parsedDelay });
+      setSettings(saved);
+      setDelayDraft(String(saved.nudgeDelaySeconds));
+      toast(`Slow-send gap set to ${saved.nudgeDelaySeconds}s`);
     });
   };
 
@@ -163,6 +195,56 @@ export function Admin({ me, onMe }: { me: Extract<Me, { stage: "ready" }>; onMe:
           </div>
 
           <div className="card admin-card">
+            <label className="settings-row theme-row admin-switch-row">
+              <div className="settings-row-text">
+                <span>Slow-send nudges (no bursts)</span>
+                <small>Drip nudges out one at a time instead of bursting, even when auto-approve is on</small>
+              </div>
+              <input
+                type="checkbox"
+                role="switch"
+                aria-label="Slow-send nudges"
+                className="theme-switch"
+                disabled={busy || !settings}
+                checked={settings?.paceNudges ?? false}
+                onChange={togglePaceNudges}
+              />
+            </label>
+            <div className="admin-delay-row">
+              <label className="field admin-delay-field">
+                Minimum gap between nudges (seconds)
+                <input
+                  type="number"
+                  min={NUDGE_DELAY_MIN_SECONDS}
+                  max={NUDGE_DELAY_MAX_SECONDS}
+                  step={1}
+                  disabled={busy || !settings}
+                  value={delayDraft}
+                  onChange={(e) => setDelayDraft(e.target.value)}
+                />
+              </label>
+              <button
+                type="button"
+                className="main small"
+                disabled={busy || !settings || !delayValid || parsedDelay === settings.nudgeDelaySeconds}
+                onClick={saveDelay}
+              >
+                Save gap
+              </button>
+            </div>
+            {!delayValid && (
+              <p className="problem">
+                Enter a whole number between {NUDGE_DELAY_MIN_SECONDS} and {NUDGE_DELAY_MAX_SECONDS} seconds.
+              </p>
+            )}
+            <p className="hint">
+              {settings?.paceNudges
+                ? `When auto-approve is on, nudges go out at least ${settings.nudgeDelaySeconds}s apart (the first one sends right away, and extras wait in the queue).`
+                : `Applies when turned on. Range: ${NUDGE_DELAY_MIN_SECONDS}–${NUDGE_DELAY_MAX_SECONDS} seconds.`}
+            </p>
+          </div>
+
+          <div className="card admin-card">
             <label className="field">
               WhatsApp nudge message
               <textarea
@@ -242,7 +324,7 @@ export function Admin({ me, onMe }: { me: Extract<Me, { stage: "ready" }>; onMe:
             <div key={n.id} className="card admin-card">
               <div className="admin-meta">
                 <strong>{n.senderRealName ? `${n.senderRealName} (${n.senderName})` : n.senderName}</strong>
-                <span>To {n.maskedPhone} · {when(n.createdAt)}</span>
+                <span>To {n.maskedPhone} · {n.sendAfter ? `Scheduled ${when(n.sendAfter)}` : when(n.createdAt)}</span>
               </div>
               <p className="admin-quote">{n.openingText}</p>
               {n.error && <p className="problem">{n.error}</p>}

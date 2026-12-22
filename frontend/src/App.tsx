@@ -7,6 +7,7 @@ import { detectCitySilently } from "./location.ts";
 import { AnonymousAvatar, ChatIcon, CloseIcon, CompassIcon, GearIcon, LogoMark, LogoutIcon, SearchIcon, ShieldIcon } from "./Identity.tsx";
 import { Avatar, Face, nameOf } from "./Face.tsx";
 import { Nearby } from "./Nearby.tsx";
+import { hasSeenOnboarding, OnboardingTour } from "./Onboarding.tsx";
 import { InviteClaimDialog, Search, StopNudgesDialog, ToLinkDialog } from "./Search.tsx";
 import { Age, NameSetup, Refused, SignIn } from "./SignUp.tsx";
 import { Dialog, Toast } from "./ui.tsx";
@@ -34,10 +35,11 @@ type Ready = Extract<Me, { stage: "ready" }>;
  * Everything else lives in the hamburger drawer; searching people or chats
  * happens in the popup under the search bar.
  */
-function Shell({ me, chats, tab, chatId, chat, unread, refresh, goToChat, loadChats, onMe, onLogOut, toLinkId, inviteToken }: {
+function Shell({ me, chats, tab, chatId, chat, unread, refresh, goToChat, loadChats, onMe, onLogOut, toLinkId, inviteToken, tourOpen, onOpenTour, onCloseTour }: {
   me: Ready; chats: Chat[] | null; tab: string; chatId: string | null; chat: Chat | undefined;
   unread: number; refresh: number; goToChat: (id: string) => void; loadChats: () => void;
   onMe: (me: Me) => void; onLogOut: () => void; toLinkId: string | null; inviteToken: string | null;
+  tourOpen: boolean; onOpenTour: () => void; onCloseTour: () => void;
 }) {
   const [confirmOut, setConfirmOut] = useState(false);
   const [query, setQuery] = useState("");
@@ -224,7 +226,7 @@ function Shell({ me, chats, tab, chatId, chat, unread, refresh, goToChat, loadCh
         }} />
       <div className="detail">
         {adminOpen ? <Admin me={me} onMe={onMe} />
-          : settingsOpen ? <Settings me={me} onMe={onMe} onLogOut={onLogOut} />
+          : settingsOpen ? <Settings me={me} onMe={onMe} onLogOut={onLogOut} onOpenTour={onOpenTour} />
           : chat ? <ChatView key={chat.id} chat={chat} me={me} reload={loadChats} leave={() => { location.hash = "/chats"; }} />
           : chatId && chats ? <div className="empty"><p>This chat is no longer available.</p><a className="second" href="#/chats">Back to chats</a></div>
           : (
@@ -256,6 +258,9 @@ function Shell({ me, chats, tab, chatId, chat, unread, refresh, goToChat, loadCh
       )}
       {toLinkId && <ToLinkDialog linkId={toLinkId} goToChat={goToChat} onClose={() => { location.hash = "/chats"; }} />}
       {inviteToken && <InviteClaimDialog token={inviteToken} goToChat={goToChat} onClose={() => { location.hash = "/chats"; }} />}
+      {tourOpen && !toLinkId && !inviteToken && (
+        <OnboardingTour me={me} onClose={onCloseTour} onNavigate={go} />
+      )}
     </main>
   );
 }
@@ -268,8 +273,10 @@ export function App() {
   const [chats, setChats] = useState<Chat[] | null>(null);
   const [refresh] = useState(0);
   const [toast, setToast] = useState<{ text: string } | null>(null);
+  const [tourOpen, setTourOpen] = useState(false);
   const [tab, subId] = useHash();
   const citySynced = useRef(false);
+  const tourChecked = useRef(false);
 
   const setMe = useCallback((me: Me) => setSession({ state: "in", me }), []);
   const loadMe = useCallback(() => {
@@ -299,6 +306,14 @@ export function App() {
     return () => { unsubscribe(); disconnect(); };
   }, [ready, loadChats]);
 
+  // Show the how-to walkthrough once per device for new/unseen users (never blocking invite/to links).
+  useEffect(() => {
+    if (!ready || tourChecked.current) return;
+    if (tab === "i" || tab === "to" || tab === "stop") return;
+    tourChecked.current = true;
+    if (!hasSeenOnboarding()) setTourOpen(true);
+  }, [ready, tab]);
+
   // Silently fill in city from IP if server headers were masked on sign-up.
   useEffect(() => {
     if (session.state !== "in" || session.me.stage !== "ready") return;
@@ -319,6 +334,8 @@ export function App() {
   const logOut = () => {
     api.logOut().then(() => {
       setChats(null);
+      setTourOpen(false);
+      tourChecked.current = false;
       citySynced.current = false;
       location.hash = "";
       setSession({ state: "out" });
@@ -347,6 +364,7 @@ export function App() {
       <Shell
         me={me} chats={chats} tab={tab} chatId={chatId} chat={chat} unread={unread} refresh={refresh}
         goToChat={goToChat} loadChats={loadChats} onMe={setMe} onLogOut={logOut} toLinkId={toLinkId} inviteToken={inviteToken}
+        tourOpen={tourOpen} onOpenTour={() => setTourOpen(true)} onCloseTour={() => setTourOpen(false)}
       />
     );
   }

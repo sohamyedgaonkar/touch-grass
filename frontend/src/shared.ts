@@ -153,6 +153,7 @@ export interface AdminNudge {
   error: string | null;
   createdAt: string;
   decidedAt: string | null;
+  sendAfter: string | null;
 }
 
 export interface AdminChatSummary {
@@ -187,8 +188,14 @@ export const DEFAULT_NUDGE_TEMPLATE = [
 export const OTP_TEMPLATE_MAX = 500;
 export const DEFAULT_OTP_TEMPLATE = "Your Touch Grass login code is {{code}}. It expires in 10 minutes.";
 
+export const NUDGE_DELAY_MIN_SECONDS = 5;
+export const NUDGE_DELAY_MAX_SECONDS = 3600;
+export const DEFAULT_NUDGE_DELAY_SECONDS = 60;
+
 export interface AdminSettings {
   autoApproveNudges: boolean;
+  paceNudges: boolean;
+  nudgeDelaySeconds: number;
   nudgeTemplate: string;
   otpTemplate: string;
 }

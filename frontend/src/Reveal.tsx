@@ -4,8 +4,10 @@ import { api } from "./api.ts";
 import { Face, nameOf } from "./Face.tsx";
 import { AnonymousAvatar } from "./Identity.tsx";
 import { Dialog, Problem, useAction, useToast } from "./ui.tsx";
+
 type Ready = Extract<Me, { stage: "ready" }>;
 export type RevealStep = "reveal";
+
 /** Confirms a reveal, then plays the focus-pull: frosted anonymous → sharp real you. */
 export function Reveal({ chat, me, onClose, onDone }: { step?: RevealStep; chat: Chat; me: Ready; onClose: () => void; onDone: () => void }) {
   const toast = useToast();
@@ -13,6 +15,7 @@ export function Reveal({ chat, me, onClose, onDone }: { step?: RevealStep; chat:
   const [phase, setPhase] = useState<"idle" | "revealing" | "done">("idle");
   const name = nameOf(chat);
   const { profile } = me;
+
   if (profile.state !== "verified") {
     return (
       <Dialog title="Add your name first" onClose={onClose}>
@@ -21,10 +24,12 @@ export function Reveal({ chat, me, onClose, onDone }: { step?: RevealStep; chat:
       </Dialog>
     );
   }
+
   const confirm = () => run(async () => {
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
     setPhase("revealing");
     try {
+      // Let the focus-pull play while the reveal lands.
       await Promise.all([
         api.chat(chat.id, "reveal"),
         new Promise((resolve) => setTimeout(resolve, reduced ? 150 : 1150)),
@@ -39,6 +44,7 @@ export function Reveal({ chat, me, onClose, onDone }: { step?: RevealStep; chat:
     toast(`You told ${name} who you are`);
     onClose();
   });
+
   const revealing = phase !== "idle";
   return (
     <Dialog title={phase === "done" ? "You're in focus" : `Tell ${name} who you are?`}

@@ -5,7 +5,9 @@ import { Face } from "./Face.tsx";
 import { EyeOffIcon, LinkIcon } from "./Identity.tsx";
 import { Dialog, Problem, useAction, useToast } from "./ui.tsx";
 import { Write } from "./Write.tsx";
+
 const bands: Record<DistanceBand, string> = { nearby: "Same city", area: "In your area", far: "Different city" };
+
 interface ContactEntry {
   name?: string[];
   tel?: string[];
@@ -15,15 +17,18 @@ type NavigatorWithContacts = Navigator & {
     select: (props: Array<"name" | "tel">, opts?: { multiple?: boolean }) => Promise<ContactEntry[]>;
   };
 };
+
 interface UnmatchedContact {
   name: string;
   phone: string;
 }
+
 function normalisePhoneDraft(raw: string): string {
   const cleaned = raw.trim().replace(/[\s().-]/g, "");
   if (!cleaned) return "";
   return cleaned.startsWith("+") ? cleaned : `+91${cleaned.replace(/[^0-9]/g, "")}`;
 }
+
 export function Search({ linkId, goToChat }: { linkId: string; goToChat: (id: string) => void }) {
   const toast = useToast();
   const [name, setName] = useState("");
@@ -41,9 +46,11 @@ export function Search({ linkId, goToChat }: { linkId: string; goToChat: (id: st
   const [inviteText, setInviteText] = useState("");
   const [invited, setInvited] = useState<{ target: UnmatchedContact; token: string; senderName: string; nudged: boolean; queued?: boolean } | null>(null);
   const { busy, error, run } = useAction();
+
   const nav = typeof navigator !== "undefined" ? (navigator as NavigatorWithContacts) : null;
   const supportsPicker = Boolean(nav?.contacts && typeof nav.contacts.select === "function");
   const shareUrl = `${location.origin}/#/to/${linkId}`;
+
   const copyInvite = async () => {
     try {
       await navigator.clipboard.writeText(shareUrl);
@@ -52,10 +59,12 @@ export function Search({ linkId, goToChat }: { linkId: string; goToChat: (id: st
       toast("Copy your link from Settings to invite them");
     }
   };
+
   const submitName = (e: FormEvent) => {
     e.preventDefault();
     void run(async () => setFound({ for: name.trim(), results: await api.search(name) }));
   };
+
   const pickContacts = () => run(async () => {
     let entries: ContactEntry[] = [];
     try {
@@ -90,6 +99,7 @@ export function Search({ linkId, goToChat }: { linkId: string; goToChat: (id: st
     });
     if (people.length === 1) setChosen(people[0]!);
   });
+
   const submitPhone = (e: FormEvent) => {
     e.preventDefault();
     const target = normalisePhoneDraft(phone);
@@ -111,6 +121,7 @@ export function Search({ linkId, goToChat }: { linkId: string; goToChat: (id: st
       }
     });
   };
+
   const sendInvite = (e: FormEvent) => {
     e.preventDefault();
     if (!inviteTarget) return;
@@ -127,6 +138,8 @@ export function Search({ linkId, goToChat }: { linkId: string; goToChat: (id: st
       setInviteText("");
     });
   };
+
+  // Changes what's on screen without searching again, because searches are limited.
   const update = (id: string, change: (p: SearchResult) => SearchResult | null) => {
     setFound((f) => f && {
       ...f, results: { ...f.results, people: f.results.people.flatMap((p) => (p.id === id ? (change(p) ?? []) : p)) },
@@ -135,7 +148,9 @@ export function Search({ linkId, goToChat }: { linkId: string; goToChat: (id: st
       ...m, people: m.people.flatMap((p) => (p.id === id ? (change(p) ?? []) : p)),
     });
   };
+
   const appUrl = location.origin;
+
   return (
     <section className="pane search">
       <div className="pane-head">
@@ -196,6 +211,7 @@ export function Search({ linkId, goToChat }: { linkId: string; goToChat: (id: st
           </ul>
         )}
       </div>
+
       <form className="card search-card" onSubmit={submitName} role="search">
         <h2>Find someone by name</h2>
         <label className="field">
@@ -256,7 +272,7 @@ export function Search({ linkId, goToChat }: { linkId: string; goToChat: (id: st
           <p>{invited.nudged
             ? <>Saved as <strong>{invited.senderName}</strong>, and Touch Grass sent them an anonymous WhatsApp ping without sharing your phone number.</>
             : invited.queued
-              ? <>Saved as <strong>{invited.senderName}</strong>. Your message is queued for admin nudge approval, and will also appear automatically in their Chats if they join with {invited.target.phone} first.</>
+              ? <>Saved as <strong>{invited.senderName}</strong>. Your message is queued to go out as an anonymous nudge, and will also appear automatically in their Chats if they join with {invited.target.phone} first.</>
               : <>Saved as <strong>{invited.senderName}</strong>. Nothing was sent from your phone number. As soon as they join Touch Grass with {invited.target.phone}, your message will show up in their Chats.</>
           }</p>
           <div className="invite-actions">
@@ -278,8 +294,10 @@ export function Search({ linkId, goToChat }: { linkId: string; goToChat: (id: st
     </section>
   );
 }
+
 export function ToLinkDialog({ linkId, goToChat, onClose }: { linkId: string; goToChat: (id: string) => void; onClose: () => void }) {
   const [state, setState] = useState<{ loading: true } | { loading: false; person: SearchResult | null; isSelf: boolean; error?: string }>({ loading: true });
+
   useEffect(() => {
     let active = true;
     api.byLink(linkId).then(
@@ -288,6 +306,7 @@ export function ToLinkDialog({ linkId, goToChat, onClose }: { linkId: string; go
     );
     return () => { active = false; };
   }, [linkId]);
+
   if (state.loading) {
     return (
       <Dialog title="Anonymous message" onClose={onClose}>
@@ -318,8 +337,10 @@ export function ToLinkDialog({ linkId, goToChat, onClose }: { linkId: string; go
     </Dialog>
   );
 }
+
 export function InviteClaimDialog({ token, goToChat, onClose }: { token: string; goToChat: (id: string) => void; onClose: () => void }) {
   const [state, setState] = useState<{ loading: true } | { loading: false; self: boolean; error?: string }>({ loading: true });
+
   useEffect(() => {
     let active = true;
     api.claimInvite(token).then(
@@ -337,6 +358,7 @@ export function InviteClaimDialog({ token, goToChat, onClose }: { token: string;
     );
     return () => { active = false; };
   }, [token, goToChat]);
+
   if (state.loading) {
     return (
       <Dialog title="Opening your anonymous message" onClose={onClose}>
@@ -353,6 +375,7 @@ export function InviteClaimDialog({ token, goToChat, onClose }: { token: string;
     </Dialog>
   );
 }
+
 export function StopNudgesDialog({ token, onClose }: { token: string; onClose: () => void }) {
   const [done, setDone] = useState(false);
   useEffect(() => {

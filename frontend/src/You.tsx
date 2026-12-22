@@ -7,6 +7,7 @@ import {
 import { api, explain } from "./api.ts";
 import { PrivacyToggles, ProfilePhotoEditor, RealName } from "./RealName.tsx";
 import { Dialog, useToast } from "./ui.tsx";
+
 /** One Telegram-style settings row: icon chip, label, optional value/chevron. */
 function Row({ icon, label, sub, value, tone }: {
   icon: ReactNode; label: string; sub?: string; value?: string; tone?: "anon" | "reveal";
@@ -22,7 +23,13 @@ function Row({ icon, label, sub, value, tone }: {
     </div>
   );
 }
-export function Settings({ me, onMe, onLogOut }: { me: Extract<Me, { stage: "ready" }>; onMe: (me: Me) => void; onLogOut: () => void }) {
+
+export function Settings({ me, onMe, onLogOut, onOpenTour }: {
+  me: Extract<Me, { stage: "ready" }>;
+  onMe: (me: Me) => void;
+  onLogOut: () => void;
+  onOpenTour: () => void;
+}) {
   const toast = useToast();
   const [confirmOut, setConfirmOut] = useState(false);
   const [safetyOpen, setSafetyOpen] = useState(false);
@@ -44,6 +51,7 @@ export function Settings({ me, onMe, onLogOut }: { me: Extract<Me, { stage: "rea
   const [enterSend, setEnterSend] = useState(() => localStorage.getItem("tg-enter-send") !== "off");
   const [textSize, setTextSize] = useState(() => localStorage.getItem("tg-text-size") ?? "medium");
   const [animations, setAnimations] = useState(() => localStorage.getItem("tg-animations") !== "off");
+
   const toggleNotifications = async (on: boolean) => {
     if (on && "Notification" in window && Notification.permission === "default") {
       await Notification.requestPermission().catch(() => "denied");
@@ -96,9 +104,11 @@ export function Settings({ me, onMe, onLogOut }: { me: Extract<Me, { stage: "rea
       setDeleteError(explain(e));
     }
   };
+
   const shareUrl = `${location.origin}/#/to/${me.linkId}`;
   const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
   const verified = me.profile.state === "verified" ? me.profile : null;
+
   const copyLink = async () => {
     try {
       await navigator.clipboard.writeText(shareUrl);
@@ -107,6 +117,7 @@ export function Settings({ me, onMe, onLogOut }: { me: Extract<Me, { stage: "rea
       toast("Copy failed. Select and copy the link.");
     }
   };
+
   const shareLink = async () => {
     try {
       await navigator.share({
@@ -118,6 +129,7 @@ export function Settings({ me, onMe, onLogOut }: { me: Extract<Me, { stage: "rea
       await copyLink();
     }
   };
+
   return (
     <section className="pane settings">
       <div className="pane-head settings-pane-head">
@@ -125,6 +137,7 @@ export function Settings({ me, onMe, onLogOut }: { me: Extract<Me, { stage: "rea
           onClick={() => { location.hash = "/chats"; }}><BackIcon /></button>
         <h1>Settings</h1>
       </div>
+
       <div className="settings-profile">
         {verified ? <ProfilePhotoEditor profile={verified} onMe={onMe} size={68} /> : <AnonymousAvatar name={me.username} size={68} />}
         <div>
@@ -133,10 +146,12 @@ export function Settings({ me, onMe, onLogOut }: { me: Extract<Me, { stage: "rea
           {(verified?.about || me.status) && <span>{verified?.about || me.status}</span>}
         </div>
       </div>
+
       <h2 className="settings-head">Profile</h2>
       <div className="settings-card settings-form">
         <RealName profile={me.profile} onMe={onMe} />
       </div>
+
       <h2 className="settings-head">Your anonymous link</h2>
       <div className="settings-card">
         <Row icon={<LinkIcon />} label="Anonymous message link" sub="Anyone with this link can message you first. You'll see a made-up name, not theirs." tone="anon" />
@@ -151,6 +166,7 @@ export function Settings({ me, onMe, onLogOut }: { me: Extract<Me, { stage: "rea
           </div>
         </div>
       </div>
+
       <h2 className="settings-head">Notifications</h2>
       <div className="settings-card">
         <label className="settings-row theme-row">
@@ -163,6 +179,7 @@ export function Settings({ me, onMe, onLogOut }: { me: Extract<Me, { stage: "rea
             aria-label="New message notifications" onChange={(e) => void toggleNotifications(e.target.checked)} />
         </label>
       </div>
+
       <h2 className="settings-head">Privacy</h2>
       <div className="settings-card">
         {verified
@@ -190,6 +207,7 @@ export function Settings({ me, onMe, onLogOut }: { me: Extract<Me, { stage: "rea
           </div>
         </div>
       </div>
+
       <h2 className="settings-head">Appearance</h2>
       <div className="settings-card">
         <label className="settings-row theme-row">
@@ -202,6 +220,7 @@ export function Settings({ me, onMe, onLogOut }: { me: Extract<Me, { stage: "rea
             aria-label="Dark theme" onChange={(e) => toggleTheme(e.target.checked)} />
         </label>
       </div>
+
       <h2 className="settings-head">Chat settings</h2>
       <div className="settings-card">
         <label className="settings-row theme-row">
@@ -240,6 +259,7 @@ export function Settings({ me, onMe, onLogOut }: { me: Extract<Me, { stage: "rea
             aria-label="Animations" onChange={(e) => toggleAnimations(e.target.checked)} />
         </label>
       </div>
+
       <h2 className="settings-head">Language</h2>
       <div className="settings-card">
         <label className="settings-row theme-row">
@@ -260,6 +280,7 @@ export function Settings({ me, onMe, onLogOut }: { me: Extract<Me, { stage: "rea
           </select>
         </label>
       </div>
+
       <h2 className="settings-head">Data &amp; storage</h2>
       <div className="settings-card">
         <div className="settings-row">
@@ -271,6 +292,7 @@ export function Settings({ me, onMe, onLogOut }: { me: Extract<Me, { stage: "rea
           <button type="button" className="second small" onClick={() => setConfirmClear(true)}>Clear</button>
         </div>
       </div>
+
       <h2 className="settings-head">Safety &amp; help</h2>
       <div className="settings-card">
         <button type="button" className="settings-row settings-expand" aria-expanded={safetyOpen}
@@ -296,9 +318,15 @@ export function Settings({ me, onMe, onLogOut }: { me: Extract<Me, { stage: "rea
               <strong>Adults only</strong>
               <p>Touch Grass is for people 18 or over. No threats, harassment, or sexual content involving anyone under 18.</p>
             </div>
+            <div className="settings-point">
+              <strong>App walkthrough</strong>
+              <p>Want a quick refresher on finding friends, sending anonymous messages, and revealing?</p>
+              <button type="button" className="second small tour-replay-btn" onClick={onOpenTour}>Take the app tour</button>
+            </div>
           </div>
         </div>
       </div>
+
       <h2 className="settings-head">About</h2>
       <div className="settings-card">
         <button type="button" className="settings-row settings-expand" aria-expanded={aboutOpen}
@@ -327,14 +355,17 @@ export function Settings({ me, onMe, onLogOut }: { me: Extract<Me, { stage: "rea
           </div>
         </div>
       </div>
+
       <button type="button" className="settings-signout" onClick={() => setConfirmOut(true)}>
         <span className="settings-chip danger" aria-hidden="true"><LogoutIcon /></span>
         <span>Sign out</span>
       </button>
+
       <button type="button" className="settings-signout settings-delete" onClick={() => setConfirmDelete(true)}>
         <span className="settings-chip danger" aria-hidden="true"><TrashIcon /></span>
         <span>Delete account</span>
       </button>
+
       {confirmClear && (
         <Dialog title="Clear local data?" onClose={() => setConfirmClear(false)}>
           <p>This resets theme, language, muted chats, cleared history and other preferences on this device. Your account and chats are not affected.</p>
@@ -342,6 +373,7 @@ export function Settings({ me, onMe, onLogOut }: { me: Extract<Me, { stage: "rea
           <button className="second" onClick={() => setConfirmClear(false)}>Keep my settings</button>
         </Dialog>
       )}
+
       {confirmDelete && (
         <Dialog title="Delete your account?" onClose={() => { if (!deleting) setConfirmDelete(false); }}>
           <p>This permanently deletes your profile, your anonymous link, and every chat and message, for the other person too. It can't be undone, and signing in again would start a brand-new account.</p>
@@ -352,6 +384,7 @@ export function Settings({ me, onMe, onLogOut }: { me: Extract<Me, { stage: "rea
           <button className="second" disabled={deleting} onClick={() => setConfirmDelete(false)}>Keep my account</button>
         </Dialog>
       )}
+
       {confirmOut && (
         <Dialog title="Sign out?" onClose={() => setConfirmOut(false)}>
           <p>You'll need a new code to sign back in. Your chats stay as they are.</p>

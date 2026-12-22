@@ -4,12 +4,15 @@ import {
   IllustratedAvatar, LinkIcon, LogoMark, ShieldIcon, Wordmark,
 } from "./Identity.tsx";
 import { Dialog } from "./ui.tsx";
+
 const ALIASES = [
   "fleetraven499", "tidalbobcat652", "kindlyhedgehog741", "feralsnail235",
   "briskplover248", "quietotter117", "amberfox203", "lunarbadger88",
 ];
+
 const reducedMotion = () =>
   typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 /** Fades/rises children in the first time they scroll into view. */
 function Reveal({ children, className = "" }: { children: ReactNode; className?: string }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -38,6 +41,7 @@ function Reveal({ children, className = "" }: { children: ReactNode; className?:
     </div>
   );
 }
+
 /**
  * The product in one tap: an anonymous chat plays itself, then the visitor
  * presses Reveal and the frosted alias focus-pulls into a real person.
@@ -48,6 +52,8 @@ function Demo() {
   const [phase, setPhase] = useState<"idle" | "revealing" | "done">("idle");
   const [run, setRun] = useState(0);
   const started = useRef(false);
+
+  // Auto-play the messages when the phone scrolls into view (once per run).
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -81,6 +87,7 @@ function Demo() {
       timers.forEach(clearTimeout);
     };
   }, [run]);
+
   const reveal = () => {
     if (phase !== "idle") return;
     setStage(4);
@@ -92,6 +99,7 @@ function Demo() {
     setStage(0);
     setRun((r) => r + 1);
   };
+
   const known = phase !== "idle";
   return (
     <div className="demo" ref={ref}>
@@ -116,6 +124,7 @@ function Demo() {
           </span>
           <span className="demo-live" aria-hidden="true" />
         </div>
+
         <div className="demo-messages" aria-live="off">
           {stage >= 1 && (
             <p className="demo-bubble theirs">
@@ -137,6 +146,7 @@ function Demo() {
             <p className="demo-pill">fleetraven499 is Aarav Mehta</p>
           )}
         </div>
+
         <div className={known ? "demo-identity known" : "demo-identity"}>
           {phase === "done" ? (
             <>
@@ -166,6 +176,7 @@ function Demo() {
     </div>
   );
 }
+
 const FAQS: Array<[string, string]> = [
   ["Will they know it's me?",
    "No. When you write first, they see a one-off made-up name and a frosted avatar, not your name, photo, or number. They only learn who you are if you reveal yourself in that chat."],
@@ -178,6 +189,7 @@ const FAQS: Array<[string, string]> = [
   ["What if someone harasses me?",
    "Report or block them from the chat's options. They aren't told, blocking cuts them off, and a reported chat is the only kind we open. Touch Grass is adults only, 18+."],
 ];
+
 /** FAQ accordion with animated height (grid-rows trick) + rotating chevron. */
 function Faq() {
   const [open, setOpen] = useState<number | null>(null);
@@ -205,11 +217,13 @@ function Faq() {
     </div>
   );
 }
+
 /** The landing page: hero with interactive demo + sign-in, then the scroll story. */
 export function Landing({ children }: { children: ReactNode }) {
   const [legal, setLegal] = useState<"terms" | "privacy" | null>(null);
   const [pastHero, setPastHero] = useState(false);
   const heroRef = useRef<HTMLElement>(null);
+
   useEffect(() => {
     const el = heroRef.current;
     if (!el || typeof IntersectionObserver === "undefined") return;
@@ -220,11 +234,13 @@ export function Landing({ children }: { children: ReactNode }) {
     io.observe(el);
     return () => io.disconnect();
   }, []);
+
   const toSignup = () => {
     const input = document.querySelector<HTMLInputElement>(".landing-card input");
     input?.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "center" });
     setTimeout(() => input?.focus({ preventScroll: true }), reducedMotion() ? 0 : 450);
   };
+
   return (
     <main className="landing">
       <header className={pastHero ? "landing-bar show" : "landing-bar"} aria-hidden={!pastHero}>
@@ -233,6 +249,7 @@ export function Landing({ children }: { children: ReactNode }) {
           Get started
         </button>
       </header>
+
       <section className="landing-hero" ref={heroRef}>
         <div className="landing-copy">
           <LogoMark size={52} />
@@ -254,7 +271,9 @@ export function Landing({ children }: { children: ReactNode }) {
             </div>
           </div>
         </div>
+
         <Demo />
+
         <div className="landing-side">
           <div className="landing-card">
             {children}
@@ -265,6 +284,7 @@ export function Landing({ children }: { children: ReactNode }) {
           </div>
         </div>
       </section>
+
       <section className="landing-section">
         <Reveal>
           <p className="eyebrow">How it works</p>
@@ -301,6 +321,7 @@ export function Landing({ children }: { children: ReactNode }) {
           </Reveal>
         </div>
       </section>
+
       <section className="landing-section">
         <Reveal>
           <p className="eyebrow">Two ways in</p>
@@ -319,6 +340,7 @@ export function Landing({ children }: { children: ReactNode }) {
           </Reveal>
         </div>
       </section>
+
       <section className="landing-section">
         <Reveal>
           <p className="eyebrow">Safety</p>
@@ -350,6 +372,7 @@ export function Landing({ children }: { children: ReactNode }) {
           </Reveal>
         </div>
       </section>
+
       <section className="landing-section narrow">
         <Reveal>
           <p className="eyebrow">Questions</p>
@@ -359,6 +382,7 @@ export function Landing({ children }: { children: ReactNode }) {
           <Faq />
         </Reveal>
       </section>
+
       <section className="landing-cta">
         <Reveal>
           <LogoMark size={56} />
@@ -369,6 +393,7 @@ export function Landing({ children }: { children: ReactNode }) {
           </button>
         </Reveal>
       </section>
+
       <footer className="landing-footer">
         <Wordmark size={30} />
         <p>Anonymous first. Reveal when ready.</p>
@@ -377,6 +402,7 @@ export function Landing({ children }: { children: ReactNode }) {
           <button type="button" onClick={() => setLegal("privacy")}>Privacy Policy</button>
         </nav>
       </footer>
+
       {legal && (
         <Dialog title={legal === "terms" ? "Terms" : "Privacy Policy"} onClose={() => setLegal(null)}>
           {legal === "terms" ? (
