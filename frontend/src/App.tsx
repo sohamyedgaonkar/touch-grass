@@ -4,13 +4,23 @@ import { Admin } from "./Admin.tsx";
 import { api, connect, explain, Failure, subscribe } from "./api.ts";
 import { ChatList, ChatView } from "./Chats.tsx";
 import { detectCitySilently } from "./location.ts";
-import { AnonymousAvatar, ChatIcon, CloseIcon, CompassIcon, GearIcon, LogoMark, LogoutIcon, SearchIcon, ShieldIcon } from "./Identity.tsx";
+import { AnonymousAvatar, BellIcon, ChatIcon, CloseIcon, CompassIcon, GearIcon, LogoMark, LogoutIcon, SearchIcon, ShieldIcon } from "./Identity.tsx";
 import { Avatar, Face, nameOf } from "./Face.tsx";
 import { Nearby } from "./Nearby.tsx";
+import {
+  dismissNotifyPrompt,
+  enableWebNotifications,
+  notificationsEnabled,
+  notificationsSupported,
+  notifyPromptDismissed,
+  showMessageNotification,
+  syncPushSubscription,
+  unsubscribePushSilently,
+} from "./notifications.ts";
 import { hasSeenOnboarding, OnboardingTour } from "./Onboarding.tsx";
 import { InviteClaimDialog, Search, StopNudgesDialog, ToLinkDialog } from "./Search.tsx";
 import { Age, NameSetup, Refused, SignIn } from "./SignUp.tsx";
-import { Dialog, Toast } from "./ui.tsx";
+import { Dialog, Toast, useToast } from "./ui.tsx";
 import { Write } from "./Write.tsx";
 import { Settings } from "./You.tsx";
 
@@ -41,7 +51,19 @@ function Shell({ me, chats, tab, chatId, chat, unread, refresh, goToChat, loadCh
   onMe: (me: Me) => void; onLogOut: () => void; toLinkId: string | null; inviteToken: string | null;
   tourOpen: boolean; onOpenTour: () => void; onCloseTour: () => void;
 }) {
+  const toast = useToast();
   const [confirmOut, setConfirmOut] = useState(false);
+  const [showNotifyPrompt, setShowNotifyPrompt] = useState(() => (
+    notificationsSupported() &&
+    Notification.permission === "default" &&
+    !notificationsEnabled() &&
+    !notifyPromptDismissed()
+  ));
+  const [enablingNotify, setEnablingNotify] = useState(false);
+  const activeChatRef = useRef(chatId);
+  activeChatRef.current = chatId;
+  const lastNotifiedRef = useRef(new Map<string, number>());
+  const prevUnreadRef = useRef<Map<string, number> | null>(null);
   const [query, setQuery] = useState("");
   const [popup, setPopup] = useState(false);
   const [people, setPeople] = useState<SearchResult[] | null>(null);
@@ -99,13 +121,66 @@ function Shell({ me, chats, tab, chatId, chat, unread, refresh, goToChat, loadCh
     return () => removeEventListener("keydown", onKey);
   }, [popup]);
 
-  // Local notification for incoming messages while the tab is hidden (Settings → Notifications).
+  // Keep Web Push subscription fresh and handle click-to-open messages from the Service Worker.
+  useEffect(() => {
+    void syncPushSubscription();
+    if (!("serviceWorker" in navigator)) return;
+    const onSwMessage = (ev: MessageEvent) => {
+      const data = ev.data as { type?: string; hash?: string } | null;
+      if (data?.type === "tg-open-chat" && data.hash) location.hash = data.hash;
+    };
+    navigator.serviceWorker.addEventListener("message", onSwMessage);
+    return () => navigator.serviceWorker.removeEventListener("message", onSwMessage);
+  }, []);
+
+  const notifyOnce = useCallback((forChatId: string, body: string) => {
+    const now = Date.now();
+    const last = lastNotifiedRef.current.get(forChatId) ?? 0;
+    if (now - last < 2_000) return;
+    lastNotifiedRef.current.set(forChatId, now);
+    void showMessageNotification({ body, chatId: forChatId });
+  }, []);
+
+  // Notify on live incoming messages when the tab is hidden or another chat/tab is open.
   useEffect(() => subscribe((event) => {
-    if (event.type !== "message" || event.message.mine || !document.hidden) return;
-    if (localStorage.getItem("tg-notifications") !== "on") return;
-    if (!("Notification" in window) || Notification.permission !== "granted") return;
-    try { new Notification("Touch Grass", { body: "You have a new message" }); } catch { /* unsupported */ }
-  }), []);
+    if (event.type !== "message" || event.message.mine) return;
+    if (!document.hidden && activeChatRef.current === event.chatId) return;
+    notifyOnce(event.chatId, "You have a new message");
+  }), [notifyOnce]);
+
+  // Also catch brand-new anonymous chat requests or missed messages when the chat list refreshes.
+  useEffect(() => {
+    if (!chats) return;
+    const prev = prevUnreadRef.current;
+    const next = new Map<string, number>();
+    for (const c of chats) next.set(c.id, c.unread);
+    prevUnreadRef.current = next;
+    if (!prev) return;
+    for (const c of chats) {
+      if (c.unread <= 0) continue;
+      const before = prev.get(c.id);
+      const isNewRequest = before === undefined && c.state === "request";
+      const gotMoreUnread = before !== undefined && c.unread > before;
+      if (!isNewRequest && !gotMoreUnread) continue;
+      if (!document.hidden && activeChatRef.current === c.id) continue;
+      notifyOnce(c.id, isNewRequest ? "Someone sent you a new anonymous message" : "You have a new message");
+    }
+  }, [chats, notifyOnce]);
+
+  const turnOnNotifications = async () => {
+    setEnablingNotify(true);
+    try {
+      const res = await enableWebNotifications();
+      setShowNotifyPrompt(false);
+      if (res.ok) {
+        toast(res.pushActive ? "Notifications enabled (even when closed)" : "Notifications enabled");
+      } else if (res.permission === "denied") {
+        toast("Notifications are blocked in your browser settings");
+      }
+    } finally {
+      setEnablingNotify(false);
+    }
+  };
 
   const closeSearch = () => { setQuery(""); setPopup(false); setPeople(null); };
   const go = (hash: string) => { closeSearch(); location.hash = hash; };
@@ -209,6 +284,22 @@ function Shell({ me, chats, tab, chatId, chat, unread, refresh, goToChat, loadCh
           </>
         )}
 
+        {showNotifyPrompt && !tourOpen && !toLinkId && !inviteToken && (
+          <div className="notify-banner" role="region" aria-label="Enable notifications">
+            <span className="notify-banner-icon" aria-hidden="true"><BellIcon /></span>
+            <div className="notify-banner-text">
+              <strong>Get notified of new messages</strong>
+              <span>No message text or sender details are shown.</span>
+            </div>
+            <button type="button" className="main small" disabled={enablingNotify} onClick={() => void turnOnNotifications()}>
+              {enablingNotify ? "Enabling…" : "Enable"}
+            </button>
+            <button type="button" className="icon-btn" aria-label="Dismiss notification prompt"
+              onClick={() => { dismissNotifyPrompt(); setShowNotifyPrompt(false); }}>
+              <CloseIcon />
+            </button>
+          </div>
+        )}
         {detailPaneOpen ? <ChatList chats={chats} currentId={chatId} />
           : tab === "search" ? <Search linkId={me.linkId} goToChat={goToChat} />
           : tab === "nearby" || tab === "to" ? <Nearby me={me} onMe={onMe} refresh={refresh} goToChat={goToChat} />
@@ -332,6 +423,7 @@ export function App() {
 
   const showToast = useCallback((text: string) => setToast({ text }), []);
   const logOut = () => {
+    void unsubscribePushSilently();
     api.logOut().then(() => {
       setChats(null);
       setTourOpen(false);
