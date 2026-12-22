@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { REPORT_REASONS, type ReportReason } from "./shared.ts";
 import { api, explain, type Target } from "./api.ts";
 import { CloseIcon } from "./Identity.tsx";
@@ -11,7 +11,7 @@ export function useAction() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const running = useRef(false);
-  async function run(action: () => Promise<unknown>): Promise<void> {
+  const run = useCallback(async (action: () => Promise<unknown>): Promise<void> => {
     if (running.current) return;
     running.current = true;
     setBusy(true);
@@ -24,7 +24,7 @@ export function useAction() {
       running.current = false;
       setBusy(false);
     }
-  }
+  }, []);
   return { busy, error, run };
 }
 
