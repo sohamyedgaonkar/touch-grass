@@ -1,10 +1,18 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { Me } from "./shared.ts";
 import {
   AnonymousAvatar, BackIcon, BellIcon, ChatIcon, ChevronIcon, DatabaseIcon, EyeOffIcon, GlobeIcon,
   LinkIcon, LogoMark, LogoutIcon, MoonIcon, ShieldIcon, SparklesIcon, TrashIcon, TypeIcon, UserIcon,
 } from "./Identity.tsx";
 import { api, explain } from "./api.ts";
+import {
+  disableWebNotifications,
+  enableWebNotifications,
+  hasActivePushSubscription,
+  notificationsEnabled,
+  notificationsSupported,
+  showMessageNotification,
+} from "./notifications.ts";
 import { PrivacyToggles, ProfilePhotoEditor, RealName } from "./RealName.tsx";
 import { Dialog, useToast } from "./ui.tsx";
 
@@ -46,27 +54,59 @@ export function Settings({ me, onMe, onLogOut, onOpenTour }: {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [notifications, setNotifications] = useState(() => localStorage.getItem("tg-notifications") === "on");
+  const [notifications, setNotifications] = useState(() => notificationsEnabled());
+  const [pushActive, setPushActive] = useState(false);
+  const [notifyBusy, setNotifyBusy] = useState(false);
   const [language, setLanguage] = useState(() => localStorage.getItem("tg-language") ?? "en");
   const [enterSend, setEnterSend] = useState(() => localStorage.getItem("tg-enter-send") !== "off");
   const [textSize, setTextSize] = useState(() => localStorage.getItem("tg-text-size") ?? "medium");
   const [animations, setAnimations] = useState(() => localStorage.getItem("tg-animations") !== "off");
 
+  useEffect(() => {
+    void hasActivePushSubscription().then(setPushActive);
+  }, []);
+
   const toggleNotifications = async (on: boolean) => {
-    if (on && "Notification" in window && Notification.permission === "default") {
-      await Notification.requestPermission().catch(() => "denied");
-    }
-    setNotifications(on);
-    localStorage.setItem("tg-notifications", on ? "on" : "off");
-    if (on && (!("Notification" in window) || Notification.permission !== "granted")) {
-      toast("Notifications are blocked in your browser settings");
+    if (notifyBusy) return;
+    setNotifyBusy(true);
+    try {
+      if (on) {
+        const res = await enableWebNotifications();
+        setNotifications(res.ok);
+        setPushActive(res.pushActive);
+        if (res.ok) {
+          toast(res.pushActive ? "Notifications enabled (even when closed)" : "Notifications enabled");
+        } else if (res.permission === "unsupported") {
+          toast("This browser doesn't support notifications");
+        } else {
+          toast("Notifications are blocked in your browser settings");
+        }
+      } else {
+        await disableWebNotifications();
+        setNotifications(false);
+        setPushActive(false);
+        toast("Notifications turned off");
+      }
+    } finally {
+      setNotifyBusy(false);
     }
   };
-  const notificationNote = !("Notification" in window)
+  const testNotification = async () => {
+    const shown = await showMessageNotification({
+      body: "Test notification from Touch Grass",
+      force: true,
+    });
+    if (!shown) toast("Allow notifications in your browser settings first");
+  };
+  const notificationNote = !notificationsSupported()
     ? "This browser doesn't support notifications."
     : Notification.permission === "denied"
       ? "Blocked in your browser settings. Allow notifications for this site to use this."
-      : "A quiet heads-up on this device when a message arrives and the tab is hidden. No message text is shown.";
+      : notifications && pushActive
+        ? "On — you'll be alerted for new messages, even when the tab is closed. No message text is shown."
+        : notifications
+          ? "On while Touch Grass is open. No message text is shown."
+          : "Get a quiet alert when a new message arrives. No message text is shown.";
   const changeLanguage = (code: string) => {
     setLanguage(code);
     localStorage.setItem("tg-language", code);
@@ -175,9 +215,14 @@ export function Settings({ me, onMe, onLogOut, onOpenTour }: {
             <span>New message notifications</span>
             <small>{notificationNote}</small>
           </span>
-          <input type="checkbox" role="switch" className="theme-switch" checked={notifications}
+          <input type="checkbox" role="switch" className="theme-switch" checked={notifications} disabled={notifyBusy || !notificationsSupported()}
             aria-label="New message notifications" onChange={(e) => void toggleNotifications(e.target.checked)} />
         </label>
+        {notifications && notificationsSupported() && Notification.permission === "granted" && (
+          <div className="settings-body notify-test-row">
+            <button type="button" className="second small" onClick={() => void testNotification()}>Send test notification</button>
+          </div>
+        )}
       </div>
 
       <h2 className="settings-head">Privacy</h2>
