@@ -126,6 +126,9 @@ export const api = {
   remove: (id: string) => call<void>("DELETE", `/chats/${id}`),
   block: (t: Target) => post(`/${t.kind}/${t.id}/block`),
   report: (t: Target, reason: ReportReason, note: string) => post(`/${t.kind}/${t.id}/report`, { reason, note }),
+  pushKey: () => call<{ publicKey: string }>("GET", "/push/key"),
+  pushSubscribe: (sub: { endpoint: string; keys: { p256dh: string; auth: string } }) => post("/push/subscribe", sub),
+  pushUnsubscribe: (endpoint: string) => call<void>("DELETE", "/push/subscribe", { endpoint }),
   dev: {
     code: () => call<{ code: string | null }>("GET", "/dev/code"),
     testData: () => post("/dev/test-data"),
