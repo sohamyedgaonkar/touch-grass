@@ -45,7 +45,9 @@ export function Admin({ me, onMe }: { me: Extract<Me, { stage: "ready" }>; onMe:
 
   useEffect(() => {
     if (me.isAdmin) loadData();
-  }, [me.isAdmin, loadData]);
+    // Load once when admin access becomes active; subsequent reloads happen via Refresh or actions.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [me.isAdmin]);
 
   const openChat = (c: AdminChatSummary) => {
     setSelectedChat(c);
